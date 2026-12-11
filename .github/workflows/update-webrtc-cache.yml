@@ -87,7 +87,7 @@ jobs:
       revision: ${{ steps.src.outputs.sha }}
     steps:
       - name: Check out this workflow
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: publisher
           ref: ${{ github.sha }}
@@ -95,7 +95,7 @@ jobs:
           fetch-tags: false
 
       - name: Check out WebRTC
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -224,7 +224,7 @@ jobs:
             target_os: android,unix
     steps:
       - name: Check out this workflow
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: publisher
           ref: ${{ github.sha }}
@@ -232,7 +232,7 @@ jobs:
           fetch-tags: false
 
       - name: Check out WebRTC
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}

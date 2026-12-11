@@ -138,7 +138,7 @@ jobs:
       windows_target_os: ${{ steps.plan.outputs.windows_target_os }}
       linux_target_os: ${{ steps.plan.outputs.linux_target_os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
       - id: plan
@@ -157,7 +157,7 @@ jobs:
     runs-on: { group: scaleway-macos }
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -182,7 +182,7 @@ jobs:
         run: make build ios
       - name: Upload build iOS dSYMs
         if: ${{ inputs.mode == 'build' && inputs.config == 'release' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-ios-dsyms
           path: |
@@ -201,7 +201,7 @@ jobs:
         run: make package ios
       - name: Upload products-ios
         if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: products-ios
           path: products/ios/WebRTC.xcframework.zip
@@ -209,7 +209,7 @@ jobs:
           retention-days: 7
       - name: Upload packaged iOS dSYMs
         if: ${{ inputs.config == 'release' && (inputs.mode == 'package' || inputs.mode == 'release') }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: products-ios-dsyms
           path: products/ios/WebRTC.dSYMs.zip
@@ -223,7 +223,7 @@ jobs:
     runs-on: { group: scaleway-macos }
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -248,7 +248,7 @@ jobs:
         run: make build macos
       - name: Upload build macOS dSYMs
         if: ${{ inputs.mode == 'build' && inputs.config == 'release' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-macos-dsyms
           path: out/macos-*/WebRTC.dSYM
@@ -265,7 +265,7 @@ jobs:
         run: make package macos
       - name: Upload products-macos
         if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: products-macos
           path: products/macos/WebRTC.xcframework.zip
@@ -273,7 +273,7 @@ jobs:
           retention-days: 7
       - name: Upload packaged macOS dSYMs
         if: ${{ inputs.config == 'release' && (inputs.mode == 'package' || inputs.mode == 'release') }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: products-macos-dsyms
           path: products/macos/WebRTC.dSYMs.zip
@@ -293,7 +293,7 @@ jobs:
           - org.webrtc
           - io.getstream.webrtc
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -342,7 +342,7 @@ jobs:
           fi
           make package android "${extra[@]}"
       - name: Upload Android AAR
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.android_namespace == 'io.getstream.webrtc' && 'products-android-repackaged' || 'products-android' }}
           path: products
@@ -356,7 +356,7 @@ jobs:
     runs-on: { group: scaleway-macos }
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -385,7 +385,7 @@ jobs:
     runs-on: { group: scaleway-macos }
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -414,7 +414,7 @@ jobs:
     runs-on: { group: github-public-amd64-4core }
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -444,7 +444,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -520,7 +520,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
@@ -561,7 +561,7 @@ jobs:
         run: make package windows
       - name: Upload products-windows
         if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: products-windows
           path: products/windows
@@ -575,7 +575,7 @@ jobs:
     runs-on: ${{ (inputs.ios || inputs.macos) && fromJSON('{"group":"scaleway-macos"}') || fromJSON('{"group":"github-public-amd64-4core"}') }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
 
@@ -586,7 +586,7 @@ jobs:
         run: make bootstrap
 
       - name: Download product artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: products-*
           path: combine-in
@@ -675,7 +675,7 @@ jobs:
 
       - name: Upload WebRTC.xcframework.zip
         if: ${{ inputs.ios || inputs.macos }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-apple
           path: WebRTC.xcframework.zip
@@ -684,7 +684,7 @@ jobs:
 
       - name: Upload WebRTC.dSYMs.zip
         if: ${{ inputs.config == 'release' && (inputs.ios || inputs.macos) }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-apple-dsyms
           path: WebRTC.dSYMs.zip
@@ -693,7 +693,7 @@ jobs:
 
       - name: Upload libwebrtc.aar
         if: ${{ inputs.android }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-android
           path: final-android
@@ -702,7 +702,7 @@ jobs:
 
       - name: Upload Windows libs
         if: ${{ inputs.windows }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-windows
           path: windows-libs
@@ -715,17 +715,25 @@ jobs:
     if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.tests_passed.result == 'success' && needs.package.result == 'success' }}
     runs-on: { group: github-public-amd64 }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           ref: ${{ inputs.webrtc_ref }}
 
       - name: Download finalised artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: final-*
           merge-multiple: true
           path: release-assets
+
+      # Signs a build provenance attestation for every release file before it is published.
+      # Check one with: gh attestation verify <file> --repo GetStream/webrtc
+      # Needs id-token: write and attestations: write, granted by the calling workflow (release.yml).
+      - name: Attest the release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/*
 
       - name: Create GitHub release
         env:
@@ -836,7 +844,7 @@ jobs:
 
       - name: Download repackaged Android AAR
         if: ${{ inputs.android }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: products-android-repackaged
           path: repackaged

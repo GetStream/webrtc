@@ -45,7 +45,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Check out the fork
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: false
@@ -63,7 +63,7 @@ jobs:
 
       - name: Run the migrate skill
         if: success() && steps.plan.outputs.should_run == 'true'
-        uses: openai/codex-action@v1
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
         env:
           GITHUB_TOKEN: ""
         with:
