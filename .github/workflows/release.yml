@@ -65,6 +65,11 @@ on:
 jobs:
   release:
     name: Release
+    permissions:
+      contents: write
+      packages: read
+      id-token: write # to sign the attestations of the release assets
+      attestations: write # to store them
     uses: ./.github/workflows/_make.yml
     secrets: inherit
     with:
