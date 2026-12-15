@@ -752,6 +752,8 @@ if (is_ios || is_mac) {
       sources = [
         "objc/components/capturer/RTCCameraVideoCapturer.h",
         "objc/components/capturer/RTCCameraVideoCapturer.m",
+        "objc/components/capturer/RTCCameraVideoCapturerRotation.h",
+        "objc/components/capturer/RTCCameraVideoCapturerRotation.m",
         "objc/components/capturer/RTCFileVideoCapturer.h",
         "objc/components/capturer/RTCFileVideoCapturer.m",
       ]
@@ -1355,6 +1357,7 @@ if (is_ios || is_mac) {
             "objc/unittests/RTCAudioSessionTest.mm",
             "objc/unittests/RTCCVPixelBuffer_xctest.mm",
             "objc/unittests/RTCCallbackLogger_xctest.m",
+            "objc/unittests/RTCCameraVideoCapturerRotationTests.m",
             "objc/unittests/RTCCameraVideoCapturerTests.mm",
             "objc/unittests/RTCCertificateTest.mm",
             "objc/unittests/RTCConfigurationTest.mm",
