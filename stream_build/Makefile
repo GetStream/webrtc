@@ -3,6 +3,7 @@
 #   make build|test|package ios|android|macos|windows [VAR=value ...]
 #   make combine
 #   make rename apple|android
+#   make sbom ios|macos|android
 # GN overrides: CONFIG=debug GN_ARGS='key=value key2=value'
 #
 # Layout: Chromium-style webrtc/src (this git checkout). Run make bootstrap
@@ -15,6 +16,8 @@
 # package ios/macos write PRODUCTS/ios and PRODUCTS/macos.
 # make combine merges whatever PRODUCTS/*/WebRTC.xcframework exist.
 # make rename copies WebRTC.xcframework / libwebrtc.aar to PRODUCTS/renamed/.
+# make sbom writes a CycloneDX SBOM of the third-party code a build links
+# (default PRODUCTS/sbom-<platform>.cdx.json, or SBOM=path).
 # ANDROID_NAMESPACE=io.getstream.webrtc rewrites the Android package before build.
 # make migrate plan|prepare|open
 #   Extended-stable migration. No bootstrap. FORCE=1 retries an existing PR.
@@ -57,6 +60,7 @@ XCFRAMEWORK   ?= $(PRODUCTS)/WebRTC.xcframework
 AAR           ?= $(PRODUCTS)/libwebrtc.aar
 RENAMED       ?= $(PRODUCTS)/renamed
 ANDROID_NAMESPACE ?= org.webrtc
+SBOM          ?=
 SIMULATOR_PLATFORM ?=
 SIMULATOR_VERSION  ?=
 EXTRA_ARGS    ?=
@@ -100,6 +104,7 @@ export ANDROID_NAMESPACE ARCH ADB_SERVER STREAM_ANDROID_IN_DOCKER
 	announce require-layout require-gclient require-src require-darwin \
 	require-linux require-windows maybe-deps validate-android-test-args \
 	combine apple rename rename-apple rename-android rewrite-android-namespace \
+	sbom sbom-ios sbom-macos sbom-android \
 	migrate plan prepare open issue docker-cleanup \
 	$(PLATFORMS) $(VERBS) \
 	build-ios build-macos build-android build-windows \
@@ -119,6 +124,7 @@ help:
 	@echo "make build|test|package ios|android|macos|windows [VAR=value ...]"
 	@echo "make combine"
 	@echo "make rename apple|android"
+	@echo "make sbom ios|macos|android"
 	@echo "make migrate plan|prepare|open"
 	@echo "make docker-cleanup"
 	@echo
@@ -128,6 +134,7 @@ help:
 	@echo "  package  assemble artifacts (xcframework, aar, zip)"
 	@echo "  combine  merge PRODUCTS/*/WebRTC.xcframework into one xcframework"
 	@echo "  rename   copy+rebrand for wrapper SDKs (original untouched)"
+	@echo "  sbom     CycloneDX SBOM of the third-party code a build links (after build)"
 	@echo "  migrate plan      print whether extended stable is ahead of the fork"
 	@echo "  migrate prepare   fetch that milestone; then run the migrate skill"
 	@echo "  migrate open      check the merge and open the pull request"
@@ -159,7 +166,7 @@ help:
 	@echo "  make build ios SKIP_MACCATALYST=1"
 	@echo
 	@echo "Also: deps runhooks check clean print-gn-args TARGET=slice"
-	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED ANDROID_NAMESPACE SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST CONFIRM"
+	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED SBOM ANDROID_NAMESPACE SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST CONFIRM"
 	@echo "OUT defaults to DEPS_ROOT/out (sibling of src)."
 
 check:
@@ -401,6 +408,28 @@ package-windows: require-windows require-src
 		--products "$(PRODUCTS)" \
 		--slices "$(windows_slices)" \
 		$(if $(filter 1,$(ZIP)),--zip,)
+
+# The gn targets match the ones package-*.sh pass to generate_licenses.py.
+android_so_target = $(if $(filter io.getstream.webrtc,$(ANDROID_NAMESPACE)),libstream_jingle_peerconnection_so,libjingle_peerconnection_so)
+sbom_slices = $(foreach slice,$(1),--out-dir "$(OUT)/$(slice)")
+
+sbom:
+	@test -n "$(PLATFORM)" || { echo "usage: make sbom ios|macos|android"; exit 1; }
+	@$(MAKE) --no-print-directory require-gclient
+	@$(MAKE) --no-print-directory sbom-$(PLATFORM)
+
+sbom-ios: require-src
+	@python3 $(SCRIPTS)/sbom.py collect --src "$(WEBRTC_SRC)" --platform ios \
+		--target //sdk:framework_objc $(call sbom_slices,$(ios_slices)) --output "$(or $(SBOM),$(PRODUCTS)/sbom-ios.cdx.json)"
+
+sbom-macos: require-src
+	@python3 $(SCRIPTS)/sbom.py collect --src "$(WEBRTC_SRC)" --platform macos \
+		--target //sdk:mac_framework_objc $(call sbom_slices,$(MACOS_SLICES)) --output "$(or $(SBOM),$(PRODUCTS)/sbom-macos.cdx.json)"
+
+sbom-android: require-linux require-src
+	@python3 $(SCRIPTS)/sbom.py collect --src "$(WEBRTC_SRC)" --platform android \
+		--target sdk/android:libwebrtc --target sdk/android:$(android_so_target) \
+		$(call sbom_slices,$(android_slices)) --output "$(or $(SBOM),$(PRODUCTS)/sbom-android.cdx.json)"
 
 # Compile the debug test binaries. make test runs these, then the tests.
 compile-tests-ios: require-darwin maybe-deps require-src

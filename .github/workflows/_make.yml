@@ -215,6 +215,27 @@ jobs:
           path: products/ios/WebRTC.dSYMs.zip
           if-no-files-found: error
           retention-days: 7
+      # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
+      - name: Write iOS SBOM
+        id: sbom
+        if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          SBOM: ${{ github.workspace }}/sbom/ios.cdx.json
+        run: make sbom ios
+      - name: Upload iOS SBOM
+        if: ${{ steps.sbom.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-part-ios
+          path: sbom/ios.cdx.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   build_macos:
     name: Build macOS
@@ -278,6 +299,27 @@ jobs:
           name: products-macos-dsyms
           path: products/macos/WebRTC.dSYMs.zip
           if-no-files-found: error
+          retention-days: 7
+      # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
+      - name: Write macOS SBOM
+        id: sbom
+        if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          SBOM: ${{ github.workspace }}/sbom/macos.cdx.json
+        run: make sbom macos
+      - name: Upload macOS SBOM
+        if: ${{ steps.sbom.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-part-macos
+          path: sbom/macos.cdx.json
+          if-no-files-found: ignore
           retention-days: 7
 
   build_android:
@@ -347,6 +389,35 @@ jobs:
           name: ${{ matrix.android_namespace == 'io.getstream.webrtc' && 'products-android-repackaged' || 'products-android' }}
           path: products
           if-no-files-found: error
+          retention-days: 7
+      # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
+      - name: Write Android SBOM
+        id: sbom
+        if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          SBOM: ${{ github.workspace }}/sbom/android.cdx.json
+          ANDROID_ARCH: ${{ inputs.android_arch }}
+          ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ -n "${ANDROID_ARCH}" ]]; then
+            extra+=(ARCHS="${ANDROID_ARCH}")
+          fi
+          make sbom android "${extra[@]}"
+      - name: Upload Android SBOM
+        if: ${{ steps.sbom.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.android_namespace == 'io.getstream.webrtc' && 'sbom-part-android-repackaged' || 'sbom-part-android' }}
+          path: sbom/android.cdx.json
+          if-no-files-found: ignore
           retention-days: 7
 
   test_ios:
@@ -709,6 +780,65 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # One SBOM per release file, from the SBOMs the build jobs wrote.
+      # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
+      - name: Download SBOM parts
+        if: ${{ inputs.ios || inputs.macos || inputs.android }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-part-*
+          path: sbom-in
+
+      - name: Write release SBOMs
+        id: sbom
+        if: ${{ inputs.ios || inputs.macos || inputs.android }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          sbom=src/stream_build/scripts/sbom.py
+          out="${GITHUB_WORKSPACE}/final-sbom"
+          mkdir -p "${out}"
+          # The SBOM names have no version, so they keep their names when
+          # promote-release copies a pre-release.
+          apple=()
+          for part in sbom-in/sbom-part-ios/ios.cdx.json sbom-in/sbom-part-macos/macos.cdx.json; do
+            if [[ -f "${part}" ]]; then
+              apple+=(--part "${part}")
+            fi
+          done
+          if [[ ${#apple[@]} -gt 0 && -f WebRTC.xcframework.zip ]]; then
+            python3 "${sbom}" finalize "${apple[@]}" --file WebRTC.xcframework.zip \
+              --version "${RELEASE_VERSION}" --output "${out}/webrtc-apple.cdx.json"
+          fi
+          if [[ -f sbom-in/sbom-part-android/android.cdx.json && -f final-android/libwebrtc.aar ]]; then
+            python3 "${sbom}" finalize --part sbom-in/sbom-part-android/android.cdx.json \
+              --file final-android/libwebrtc.aar \
+              --version "${RELEASE_VERSION}" --output "${out}/webrtc-android.cdx.json"
+          fi
+          # libwebrtc-repackaged.aar is released by stream-video-android-webrtc, which reads this SBOM.
+          repackaged="$(find combine-in -name libwebrtc-repackaged.aar -type f -print -quit)"
+          if [[ -f sbom-in/sbom-part-android-repackaged/android.cdx.json && -n "${repackaged}" ]]; then
+            python3 "${sbom}" finalize --part sbom-in/sbom-part-android-repackaged/android.cdx.json \
+              --file "${repackaged}" \
+              --version "${RELEASE_VERSION}" --output "${out}/webrtc-android-repackaged.cdx.json"
+          fi
+
+      - name: Upload release SBOMs
+        if: ${{ steps.sbom.outcome != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: final-sbom
+          path: final-sbom
+          if-no-files-found: ignore
+          retention-days: 7
+
   github_release:
     name: Release
     needs: [plan, tests_passed, package]
@@ -734,6 +864,26 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release-assets/*
+
+      # Ties each binary to its SBOM. Check with:
+      # gh attestation verify <file> --repo GetStream/webrtc --predicate-type https://cyclonedx.org/bom
+      - name: Attest the Apple SBOM
+        if: ${{ hashFiles('release-assets/webrtc-apple.cdx.json') != '' && hashFiles('release-assets/WebRTC.xcframework.zip') != '' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/WebRTC.xcframework.zip
+          sbom-path: release-assets/webrtc-apple.cdx.json
+
+      - name: Attest the Android SBOM
+        if: ${{ hashFiles('release-assets/webrtc-android.cdx.json') != '' && hashFiles('release-assets/libwebrtc.aar') != '' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/libwebrtc.aar
+          sbom-path: release-assets/webrtc-android.cdx.json
 
       - name: Create GitHub release
         env:

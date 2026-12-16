@@ -8,6 +8,7 @@ make bootstrap            # once; CONFIRM=1 in CI
 make build|test|package ios|android|macos|windows [VAR=value ...]
 make combine
 make rename apple|android
+make sbom ios|macos|android  # after build
 make migrate plan|prepare|open
 make docker-cleanup
 ```
@@ -58,6 +59,19 @@ then packages `libwebrtc-repackaged.aar`. The WebRTC GitHub release keeps
 stream-video-android-webrtc. `make rename` remains an optional local command;
 the workflows do not call it.
 
+`make sbom` writes a CycloneDX 1.6 SBOM of the third-party code a build links
+(`SBOM=path`, default `$(PRODUCTS)/sbom-<platform>.cdx.json`). It asks
+`gn desc` for the deps of the targets `generate_licenses.py` uses, drops
+host-toolchain deps, and reads each library's `README.chromium` and its pin in
+`DEPS`. Package and Release build jobs upload these as `sbom-part-*`; the
+Package job merges them per release file with `sbom.py finalize`, which adds the
+file's SHA-256, and uploads `final-sbom`. Release attaches
+`webrtc-apple.cdx.json`, `webrtc-android.cdx.json` and
+`webrtc-android-repackaged.cdx.json` (the AAR stream-video-android-webrtc
+releases) and attests the first two as SBOMs of their binaries. Every SBOM step
+has `continue-on-error`, so it never blocks a release. The names carry no
+version, so they survive promote-release.
+
 ## Layout
 
 - `Makefile` — verb + platform dispatch
@@ -74,6 +88,7 @@ the workflows do not call it.
 - `scripts/rewrite-android-namespace.sh` — rewrite org.webrtc to io.getstream.webrtc before the Android build
 - `scripts/package-android.sh` — zip libwebrtc.aar or libwebrtc-repackaged.aar
 - `scripts/package-windows.sh` — copy Windows libs
+- `scripts/sbom.py` — `collect` a platform SBOM after build, `finalize` one per release file
 - `scripts/run-ios-tests.sh`
 - `scripts/check.sh`
 
