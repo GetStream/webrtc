@@ -503,6 +503,10 @@ class AudioEngineDevice : public AudioDeviceModule, public AudioSessionObserver 
 
   EngineState engine_state_ RTC_GUARDED_BY(thread_);
 
+  // Set when the engine failed to start, so the committed engine_state_ keeps the running intent
+  // while the engine is actually stopped. Cleared once a start succeeds or nothing stays enabled.
+  bool engine_start_failed_ RTC_GUARDED_BY(thread_) = false;
+
   // CallKit may reactivate the audio session after the media server restarts.
   // Rebuild once more after that activation so the graph uses the new I/O unit.
   // Keep recovery pending after a failed rebuild so a later activation retries.
@@ -510,7 +514,10 @@ class AudioEngineDevice : public AudioDeviceModule, public AudioSessionObserver 
 
   bool IsMicrophonePermissionGranted();
   void ResetEngineState();
-  int32_t ModifyEngineState(std::function<EngineState(EngineState)> state_transform);
+  // While a failed start is pending, only transitions that add an enabled or running bit, end an
+  // interruption or pass `retry_failed_start` rebuild the engine and retry; the others are committed.
+  int32_t ModifyEngineState(std::function<EngineState(EngineState)> state_transform,
+                            bool retry_failed_start = false);
 
   int32_t ApplyDeviceEngineState(EngineStateUpdate& state);
   int32_t ApplyManualEngineState(EngineStateUpdate& state);
