@@ -3,7 +3,7 @@ description: >
   Push the build cache for this platform, configuration, and kind.
   production is webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform> and only accepts configuration
-  debug. audio-only is webrtc-build-cache-release-<platform>-audio-only
+  debug. audio-only is webrtc-build-cache-<configuration>-<platform>-audio-only
   (release). The caller needs contents: read and packages: write.
 
 inputs:

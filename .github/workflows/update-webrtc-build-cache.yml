@@ -17,10 +17,10 @@
 # Tests are always debug, including when configuration is release or
 # both. The same name is pulled before the build and pushed after it.
 #
-# Production with a release configuration also builds the audio-only
-# variant for every platform above (make build <platform> AUDIO_ONLY=1): images
-# ghcr.io/getstream/webrtc-build-cache-release-<platform>-audio-only
-# holding out/audio-only/<slice>. Releases pull them and never push. A ref
+# Production also builds the audio-only variant, in each configuration it
+# builds, for every platform above (make build <platform> AUDIO_ONLY=1): images
+# ghcr.io/getstream/webrtc-build-cache-<configuration>-<platform>-audio-only
+# holding out/audio-only/<slice>. targets=audio-only builds both configurations. Releases pull them and never push. A ref
 # without the audio-only build fails at the Makefile.
 #
 # The job token is github.token (contents: read, packages: write).
@@ -175,12 +175,12 @@ jobs:
                   }[configuration]
                   for config in configs:
                       variants.append({"configuration": config, "kind": "production"})
-                  if "release" in configs:
-                      variants.append({"configuration": "release", "kind": "audio-only"})
+                      variants.append({"configuration": config, "kind": "audio-only"})
               if targets in ("tests", "both"):
                   variants.append({"configuration": "debug", "kind": "test"})
               if targets == "audio-only":
-                  variants.append({"configuration": "release", "kind": "audio-only"})
+                  for config in ("release", "debug"):
+                      variants.append({"configuration": config, "kind": "audio-only"})
               if not variants:
                   sys.exit("no build-cache variants selected")
 

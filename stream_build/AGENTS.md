@@ -73,7 +73,7 @@ Makefile (`audio_catalyst_args`) adds `use_thin_lto=false` for them, for
 (`mac_framework_objc`) honors `stream_audio_only` like the iOS one; the Makefile
 fails early when `$(WEBRTC_SRC)/sdk/BUILD.gn` has no
 `stream_audio_only_objc_headers` (a webrtc_ref without the macOS audio-only
-build), and Update WebRTC Build Cache skips the macOS variant for such a ref.
+build).
 
 GN fixes the framework name to `WebRTC`, so `package` leaves the products under
 their regular names in `$(OUT)/audio-only/_package/<platform>` (never under
@@ -81,10 +81,13 @@ their regular names in `$(OUT)/audio-only/_package/<platform>` (never under
 combines the platforms with `make combine`, then renames the result with
 `rename-apple.sh --new WebRTCAudioOnly` (the xcframework and the dSYMs) and zips
 `WebRTCAudioOnly.xcframework.zip` and `WebRTCAudioOnly.dSYMs.zip`. The CI jobs
-`build_ios_audio_only` and `build_macos_audio_only` always use `CONFIG=release`.
-They pull the build cache `webrtc-build-cache-release-<platform>-audio-only`
-(members `out/audio-only/<slice>`), which only Update WebRTC Build Cache pushes,
-so a release never waits on an upload. Release attaches both ZIPs and
+`build_ios_audio_only` and `build_macos_audio_only` follow the `config` input
+like the video and audio jobs. They pull the build cache
+`webrtc-build-cache-<configuration>-<platform>-audio-only` (members
+`out/audio-only/<slice>`), which only Update WebRTC Build Cache pushes, so a
+release never waits on an upload. The dSYMs ship for `release` only, as for the
+video and audio build (`audio-only-products-<platform>-dsyms`,
+`WebRTCAudioOnly.dSYMs.zip`). Release attaches both ZIPs and
 `webrtc-apple-audio-only.cdx.json`.
 
 ## Audio-only Android build
@@ -97,7 +100,7 @@ codec JNI targets for stubs under `stream_audio_only`, so the Java API and
 `verify-android-natives.sh` stay unchanged. No tests and no SBOM. In CI the job
 `build_android_audio_only` (`CONFIG=release`, both namespaces, artifacts
 `audio-only-products-android` and `audio-only-products-android-repackaged`)
-pulls the build cache `webrtc-build-cache-release-android-audio-only` (members
+pulls the build cache `webrtc-build-cache-<configuration>-android-audio-only` (members
 `out/audio-only/android-*`; only Update WebRTC Build Cache pushes it), and
 Release attaches `libwebrtc-audio-only.aar`.
 

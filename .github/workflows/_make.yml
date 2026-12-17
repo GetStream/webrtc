@@ -301,14 +301,13 @@ jobs:
         uses: ./src/.github/actions/pull-build-cache
         with:
           platform: ios
-          configuration: release
+          configuration: ${{ inputs.config }}
           kind: audio-only
-      # Always release: the audio-only arguments use ThinLTO, which needs is_debug=false.
       - name: Build iOS audio-only
         working-directory: src/stream_build
         env:
           DEPS_ROOT: ${{ github.workspace }}
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
         run: make build ios
@@ -317,25 +316,31 @@ jobs:
         working-directory: src/stream_build
         env:
           DEPS_ROOT: ${{ github.workspace }}
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
         run: |
           set -euo pipefail
           make package ios
-          # if-no-files-found only fails when every path is missing.
-          for file in WebRTC.xcframework.zip WebRTC.dSYMs.zip; do
-            test -f "${DEPS_ROOT}/out/audio-only/_package/ios/${file}"
-          done
+          test -f "${DEPS_ROOT}/out/audio-only/_package/ios/WebRTC.xcframework.zip"
+          if [[ "${CONFIG}" == release ]]; then
+            test -f "${DEPS_ROOT}/out/audio-only/_package/ios/WebRTC.dSYMs.zip"
+          fi
       # Unrenamed: the package job combines the platforms, then renames.
       - name: Upload audio-only-products-ios
         if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audio-only-products-ios
-          path: |
-            out/audio-only/_package/ios/WebRTC.xcframework.zip
-            out/audio-only/_package/ios/WebRTC.dSYMs.zip
+          path: out/audio-only/_package/ios/WebRTC.xcframework.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload packaged iOS audio-only dSYMs
+        if: ${{ inputs.config == 'release' && (inputs.mode == 'package' || inputs.mode == 'release') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audio-only-products-ios-dsyms
+          path: out/audio-only/_package/ios/WebRTC.dSYMs.zip
           if-no-files-found: error
           retention-days: 7
       # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
@@ -469,14 +474,13 @@ jobs:
         uses: ./src/.github/actions/pull-build-cache
         with:
           platform: macos
-          configuration: release
+          configuration: ${{ inputs.config }}
           kind: audio-only
-      # Always release: the audio-only arguments use ThinLTO, which needs is_debug=false.
       - name: Build macOS audio-only
         working-directory: src/stream_build
         env:
           DEPS_ROOT: ${{ github.workspace }}
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
         run: make build macos
@@ -485,25 +489,31 @@ jobs:
         working-directory: src/stream_build
         env:
           DEPS_ROOT: ${{ github.workspace }}
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
         run: |
           set -euo pipefail
           make package macos
-          # if-no-files-found only fails when every path is missing.
-          for file in WebRTC.xcframework.zip WebRTC.dSYMs.zip; do
-            test -f "${DEPS_ROOT}/out/audio-only/_package/macos/${file}"
-          done
+          test -f "${DEPS_ROOT}/out/audio-only/_package/macos/WebRTC.xcframework.zip"
+          if [[ "${CONFIG}" == release ]]; then
+            test -f "${DEPS_ROOT}/out/audio-only/_package/macos/WebRTC.dSYMs.zip"
+          fi
       # Unrenamed: the package job combines the platforms, then renames.
       - name: Upload audio-only-products-macos
         if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audio-only-products-macos
-          path: |
-            out/audio-only/_package/macos/WebRTC.xcframework.zip
-            out/audio-only/_package/macos/WebRTC.dSYMs.zip
+          path: out/audio-only/_package/macos/WebRTC.xcframework.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload packaged macOS audio-only dSYMs
+        if: ${{ inputs.config == 'release' && (inputs.mode == 'package' || inputs.mode == 'release') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audio-only-products-macos-dsyms
+          path: out/audio-only/_package/macos/WebRTC.dSYMs.zip
           if-no-files-found: error
           retention-days: 7
       # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
@@ -657,15 +667,14 @@ jobs:
         uses: ./src/.github/actions/pull-build-cache
         with:
           platform: android
-          configuration: release
+          configuration: ${{ inputs.config }}
           kind: audio-only
-      # Always release: the audio-only arguments use ThinLTO, which needs is_debug=false.
       - name: Build Android audio-only
         working-directory: src/stream_build
         env:
           DEPS_ROOT: ${{ github.workspace }}
           PRODUCTS: ${{ github.workspace }}/products
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
           ANDROID_ARCH: ${{ inputs.android_arch }}
@@ -682,7 +691,7 @@ jobs:
         env:
           DEPS_ROOT: ${{ github.workspace }}
           PRODUCTS: ${{ github.workspace }}/products
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
           ANDROID_ARCH: ${{ inputs.android_arch }}
@@ -958,7 +967,7 @@ jobs:
         shell: bash
         env:
           DEPS_ROOT: ${{ github.workspace }}
-          CONFIG: release
+          CONFIG: ${{ inputs.config }}
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
         run: make build windows
@@ -1149,6 +1158,7 @@ jobs:
         env:
           INCLUDE_IOS: ${{ inputs.ios }}
           INCLUDE_MACOS: ${{ inputs.macos }}
+          CONFIG: ${{ inputs.config }}
         run: |
           set -euo pipefail
           root="${GITHUB_WORKSPACE}/combine-in-audio-only"
@@ -1160,22 +1170,27 @@ jobs:
               cp "${license}" "${dest}/LICENSE.md"
             fi
           fi
-          symbols="${GITHUB_WORKSPACE}/audio-only-symbols"
-          mkdir -p "${symbols}"
-          for platform in ios macos; do
-            [[ "$platform" != ios || "$INCLUDE_IOS" == true ]] || continue
-            [[ "$platform" != macos || "$INCLUDE_MACOS" == true ]] || continue
-            archive="${root}/audio-only-products-${platform}/WebRTC.dSYMs.zip"
-            test -f "$archive"
-            ditto -x -k "$archive" "$symbols"
-          done
           named="${GITHUB_WORKSPACE}/audio-only-named"
           final="${GITHUB_WORKSPACE}/final-apple-audio-only"
           mkdir -p "${final}"
           rename="src/stream_build/scripts/rename-apple.sh"
           "${rename}" --src "${dest}" --dest "${named}" --new WebRTCAudioOnly
-          "${rename}" --src "${symbols}/WebRTC.dSYMs" --dest "${named}" --new WebRTCAudioOnly
-          for kind in xcframework dSYMs; do
+          kinds=(xcframework)
+          # dSYMs ship with release builds only, as for WebRTC.dSYMs.zip.
+          if [[ "${CONFIG}" == release ]]; then
+            symbols="${GITHUB_WORKSPACE}/audio-only-symbols"
+            mkdir -p "${symbols}"
+            for platform in ios macos; do
+              [[ "$platform" != ios || "$INCLUDE_IOS" == true ]] || continue
+              [[ "$platform" != macos || "$INCLUDE_MACOS" == true ]] || continue
+              archive="${root}/audio-only-products-${platform}-dsyms/WebRTC.dSYMs.zip"
+              test -f "$archive"
+              ditto -x -k "$archive" "$symbols"
+            done
+            "${rename}" --src "${symbols}/WebRTC.dSYMs" --dest "${named}" --new WebRTCAudioOnly
+            kinds+=(dSYMs)
+          fi
+          for kind in "${kinds[@]}"; do
             ditto -c -k --sequesterRsrc --keepParent \
               "${named}/WebRTCAudioOnly.${kind}" "${final}/WebRTCAudioOnly.${kind}.zip"
           done

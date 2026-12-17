@@ -52,8 +52,8 @@ build-image-for <ios|macos|android> <debug|release> <production|test|audio-only>
   Print the GHCR image. production is
   webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform>.
-  audio-only is webrtc-build-cache-release-<platform>-audio-only.
-  Test caches are debug only. Audio-only caches are release only.
+  audio-only is webrtc-build-cache-<configuration>-<platform>-audio-only.
+  Test caches are debug only.
 
 build-fingerprint
   Print a sha256 of file sizes and paths under $ARCHIVE_MEMBERS in
@@ -289,13 +289,9 @@ cmd_build_image_for() {
     return 1
   fi
   if [[ "$kind" == audio-only ]]; then
-    if [[ "$configuration" != release ]]; then
-      echo "audio-only caches are release only" >&2
-      return 1
-    fi
     # The members case below is the list of platforms with an audio-only cache.
     cmd_build_members_for "$platform" audio-only >/dev/null || return 1
-    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-release-${platform}-audio-only"
+    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-${configuration}-${platform}-audio-only"
     return 0
   fi
   if [[ "$kind" == test ]]; then
