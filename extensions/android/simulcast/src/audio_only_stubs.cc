@@ -1,5 +1,9 @@
 // Audio-only builds (stream_audio_only) link no software video codecs; these
 // keep the JNI entry points so the Java API loads.
+//
+// A 0 handle is safe only because audio-only never creates a video codec (the
+// null video engine). Natively, 0 means "a Java codec": wrapping one, as an app
+// calling createNative itself would, aborts in getImplementationName().
 
 #include <jni.h>
 

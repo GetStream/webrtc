@@ -19,11 +19,7 @@ rtc_library("simulcast_jni") {
       "../../../sdk/android:base_jni",
       "../../../sdk/android:native_api_jni",
       "../../../sdk/android:video_jni",
-      "../../../media:media_constants",
       "../../../api/video_codecs:video_codecs_api",
-      "../../../api:rtp_parameters",
-      "../../../rtc_base:logging",
-      "//third_party/abseil-cpp/absl/container:inlined_vector",
       "//third_party/jni_zero",
     ]
   } else {
