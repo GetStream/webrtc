@@ -63,6 +63,16 @@ text="$("${layout_make[@]}" -s print-gn-args TARGET=ios-arm64-device CONFIG=rele
 printf '%s\n' "$text" | grep -q 'stream_enable_rendering_backend = true'
 printf '%s\n' "$text" | grep -q 'target_os = "ios"'
 printf '%s\n' "$text" | grep -q 'is_debug = false'
+! printf '%s\n' "$text" | grep -q 'stream_audio_only'
+
+audio_only="$("${layout_make[@]}" -s print-gn-args TARGET=ios-arm64-device AUDIO_ONLY=1)"
+printf '%s\n' "$audio_only" | grep -q 'stream_audio_only = true'
+printf '%s\n' "$audio_only" | grep -qx 'stream_enable_rendering_backend = false'
+audio_only_plan="$("${layout_make[@]}" -n package-ios AUDIO_ONLY=1)"
+[[ "$audio_only_plan" == *'--new WebRTCAudioOnly'* ]]
+[[ "$audio_only_plan" != *catalyst* ]]
+audio_only_bad="$("${layout_make[@]}" build macos AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only'
 
 debug="$("${layout_make[@]}" -s print-gn-args TARGET=macos-arm64 CONFIG=debug GN_ARGS='rtc_use_h264=false')"
 printf '%s\n' "$debug" | grep -q 'is_debug = true'
@@ -131,6 +141,11 @@ printf '%s\n' "$ios_skip" | grep -q 'skip_maccatalyst: 1'
 printf '%s\n' "$ios_skip" | grep 'slices:' | grep -q 'ios-arm64-device'
 ! printf '%s\n' "$ios_skip" | grep 'slices:' | grep -q 'catalyst'
 
+audio_banner="$(make --no-print-directory announce VERB=build PLATFORM=ios AUDIO_ONLY=1)"
+printf '%s\n' "$audio_banner" | grep 'out:' | grep -q '/out/audio-only'
+printf '%s\n' "$audio_banner" | grep 'slices:' | grep -q 'ios-x64-simulator'
+! printf '%s\n' "$audio_banner" | grep 'slices:' | grep -q 'catalyst'
+
 macos_banner="$(make --no-print-directory announce VERB=package PLATFORM=macos SKIP_MACCATALYST=1)"
 printf '%s\n' "$macos_banner" | grep -q '/macos$'
 printf '%s\n' "$macos_banner" | grep 'slices:' | grep -q 'macos-arm64'
@@ -177,7 +192,17 @@ make rename apple XCFRAMEWORK="$rename_src" RENAMED="$rename_out" \
 grep -q 'StreamWebRTC' "$rename_out/StreamWebRTC.xcframework/ios-arm64/StreamWebRTC.framework/Modules/module.modulemap"
 grep -q 'import <StreamWebRTC' "$rename_out/StreamWebRTC.xcframework/ios-arm64/StreamWebRTC.framework/Headers/StreamWebRTC.h"
 ! grep -q 'import <WebRTC' "$rename_out/StreamWebRTC.xcframework/ios-arm64/StreamWebRTC.framework/Headers/StreamWebRTC.h"
-rm -rf "$rename_root" "$rename_out"
+
+mkdir -p "$rename_root/WebRTC.dSYMs/ios-device/WebRTC.framework.dSYM/Contents/Resources/DWARF"
+printf 'stub\n' > "$rename_root/WebRTC.dSYMs/ios-device/WebRTC.framework.dSYM/Contents/Resources/DWARF/WebRTC"
+audio_out="$(mktemp -d)"
+for kind in xcframework dSYMs; do
+  "$ROOT/scripts/rename-apple.sh" --src "$rename_root/WebRTC.$kind" --dest "$audio_out" --new WebRTCAudioOnly
+done
+[[ -d "$audio_out/WebRTCAudioOnly.xcframework/ios-arm64/WebRTCAudioOnly.framework" ]]
+grep -q 'import <WebRTCAudioOnly/' "$audio_out/WebRTCAudioOnly.xcframework/ios-arm64/WebRTCAudioOnly.framework/Headers/WebRTCAudioOnly.h"
+[[ -f "$audio_out/WebRTCAudioOnly.dSYMs/ios-device/WebRTCAudioOnly.framework.dSYM/Contents/Resources/DWARF/WebRTCAudioOnly" ]]
+rm -rf "$rename_root" "$rename_out" "$audio_out"
 
 aar_dir="$(mktemp -d)"
 printf 'aar-stub\n' > "$aar_dir/libwebrtc.aar"
@@ -616,6 +641,10 @@ grep -q 'pack members:' "$gha/actions/artifact-put/action.yml"
 grep -q 'cache_key: webrtc-cache' "$gha/workflows/_make.yml"
 grep -q 'products/ios/WebRTC.xcframework.zip' "$gha/workflows/_make.yml"
 grep -q 'products/macos/WebRTC.xcframework.zip' "$gha/workflows/_make.yml"
+grep -q 'products/ios-audio-only/WebRTCAudioOnly.xcframework.zip' "$gha/workflows/_make.yml"
+grep -q 'run_tests' "$gha/workflows/_make.yml"
+# Audio-only builds cold: no build-cache pull in its job.
+! sed -n '/^  build_ios_audio_only:/,/^  build_macos:/p' "$gha/workflows/_make.yml" | grep -q 'pull-build-cache'
 
 if grep -qE 'make rename |final-(apple|android)-renamed|StreamWebRTC\.xcframework|libwebrtc-renamed\.aar' \
   "$gha/workflows/_make.yml"; then
@@ -998,7 +1027,7 @@ grep -q "github.event.pull_request.head.sha" "$gha/workflows/test.yml"
 grep -q 'name: Build Android$' "$gha/workflows/_make.yml"
 ! grep -q 'name: Build Android (${{' "$gha/workflows/_make.yml"
 grep -q 'name: Test Android' "$gha/workflows/_make.yml"
-grep -q "(inputs.mode == 'test' || inputs.mode == 'release') && inputs.android" "$gha/workflows/_make.yml"
+grep -q "(inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.android" "$gha/workflows/_make.yml"
 grep -q 'needs: \[plan, test_ios, test_macos, test_android, test_windows\]' "$gha/workflows/_make.yml"
 grep -q 'Release is blocked: Android tests' "$gha/workflows/_make.yml"
 grep -q 'make test android' "$gha/workflows/_make.yml"
