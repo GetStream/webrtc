@@ -30,7 +30,8 @@
 # With android, audio_only also builds libwebrtc-audio-only.aar
 # (make ... android AUDIO_ONLY=1, no build cache, no tests; artifacts
 # audio-only-products-android*), and Release attaches it next to
-# libwebrtc.aar.
+# libwebrtc.aar. The Apple audio-only xcframework then builds only when ios is
+# selected too (plan.outputs.run_ios_audio_only).
 
 name: WebRTC make
 
@@ -57,7 +58,7 @@ on:
         required: true
         type: boolean
       audio_only:
-        description: "Include audio-only builds: the Apple xcframework (WebRTCAudioOnly: iOS and Catalyst) and, with android, libwebrtc-audio-only.aar"
+        description: "Include audio-only builds: the Apple xcframework (WebRTCAudioOnly: iOS and Catalyst; with android, only if ios too) and, with android, libwebrtc-audio-only.aar"
         required: false
         type: boolean
         default: false
@@ -169,6 +170,8 @@ jobs:
       android_target_os: ${{ steps.plan.outputs.android_target_os }}
       windows_target_os: ${{ steps.plan.outputs.windows_target_os }}
       linux_target_os: ${{ steps.plan.outputs.linux_target_os }}
+      # audio_only with android and without ios builds only the Android audio-only AAR.
+      run_ios_audio_only: ${{ inputs.audio_only && (inputs.ios || !inputs.android) }}
       run_android_audio_only: ${{ inputs.audio_only && inputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,7 +276,7 @@ jobs:
   build_ios_audio_only:
     name: Build iOS audio-only
     needs: [plan]
-    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.audio_only }}
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && needs.plan.outputs.run_ios_audio_only == 'true' }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 360
     steps:
@@ -825,7 +828,7 @@ jobs:
     name: Package
     needs: [plan, build_ios, build_ios_audio_only, build_macos, build_android, build_android_audio_only, build_windows]
     if: ${{ always() && !cancelled() && (inputs.mode == 'package' || inputs.mode == 'release') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.build_ios.result == 'success' || needs.build_ios_audio_only.result == 'success' || needs.build_macos.result == 'success' || needs.build_android.result == 'success' || needs.build_android_audio_only.result == 'success' || needs.build_windows.result == 'success') }}
-    runs-on: ${{ (inputs.ios || inputs.macos || inputs.audio_only) && fromJSON('{"group":"scaleway-macos"}') || fromJSON('{"group":"github-public-amd64-4core"}') }}
+    runs-on: ${{ (inputs.ios || inputs.macos || needs.plan.outputs.run_ios_audio_only == 'true') && fromJSON('{"group":"scaleway-macos"}') || fromJSON('{"group":"github-public-amd64-4core"}') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -944,14 +947,14 @@ jobs:
           cp -R "${GITHUB_WORKSPACE}/combine-in/products-windows/." "${GITHUB_WORKSPACE}/windows-libs/"
 
       - name: Download audio-only product artifacts
-        if: ${{ inputs.audio_only }}
+        if: ${{ needs.plan.outputs.run_ios_audio_only == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: audio-only-products-ios
           path: audio-only-in
 
       - name: Rename and zip audio-only products
-        if: ${{ inputs.audio_only }}
+        if: ${{ needs.plan.outputs.run_ios_audio_only == 'true' }}
         run: |
           set -euo pipefail
           root="${GITHUB_WORKSPACE}/audio-only-in"
@@ -987,7 +990,7 @@ jobs:
           retention-days: 7
 
       - name: Upload WebRTCAudioOnly files
-        if: ${{ inputs.audio_only }}
+        if: ${{ needs.plan.outputs.run_ios_audio_only == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-apple-audio-only

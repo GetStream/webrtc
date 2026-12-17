@@ -701,9 +701,14 @@ grep -q 'out/audio-only/_package/ios/WebRTC.xcframework.zip' "$gha/workflows/_ma
 grep -q 'name: audio-only-products-ios$' "$gha/workflows/_make.yml"
 ! grep -q 'macos-audio-only' "$gha/workflows/_make.yml"
 grep -q 'needs: \[plan, build_ios, build_ios_audio_only, build_macos, build_android, build_android_audio_only, build_windows\]' "$gha/workflows/_make.yml"
-grep -q '(inputs.ios || inputs.macos || inputs.audio_only) && fromJSON' "$gha/workflows/_make.yml"
-# audio_only with android adds the Android audio-only AAR.
+grep -q "(inputs.ios || inputs.macos || needs.plan.outputs.run_ios_audio_only == 'true') && fromJSON" "$gha/workflows/_make.yml"
+# audio_only with android: the Android audio-only AAR, and no Apple job unless ios is on too.
+grep -q 'run_ios_audio_only: ${{ inputs.audio_only && (inputs.ios || !inputs.android) }}' "$gha/workflows/_make.yml"
 grep -q 'run_android_audio_only: ${{ inputs.audio_only && inputs.android }}' "$gha/workflows/_make.yml"
+if grep -q 'if: ${{ inputs.audio_only }}' "$gha/workflows/_make.yml"; then
+  echo "Apple audio-only steps follow needs.plan.outputs.run_ios_audio_only, not inputs.audio_only" >&2
+  exit 1
+fi
 android_job="$(sed -n "/^  build_android_audio_only:/,/^  test_ios:\$/p" "$gha/workflows/_make.yml" | sed '$d')"
 [[ "$android_job" == *"needs.plan.outputs.run_android_audio_only == 'true'"* ]]
 [[ "$android_job" == *'CONFIG: release'* ]]

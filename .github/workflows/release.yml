@@ -47,7 +47,7 @@ on:
         type: boolean
         default: false
       audio_only:
-        description: "Include audio-only builds: the Apple xcframework (WebRTCAudioOnly: iOS and Catalyst) and, with android, libwebrtc-audio-only.aar"
+        description: "Include audio-only builds: the Apple xcframework (WebRTCAudioOnly: iOS and Catalyst; with android, only if ios too) and, with android, libwebrtc-audio-only.aar"
         type: boolean
         default: true
       run_tests:

@@ -95,7 +95,9 @@ codec JNI targets for stubs under `stream_audio_only`, so the Java API and
 In CI, `audio_only` with `android` adds the job `build_android_audio_only`
 (`CONFIG=release`, both namespaces, artifacts `audio-only-products-android` and
 `audio-only-products-android-repackaged`); Release attaches
-`libwebrtc-audio-only.aar`.
+`libwebrtc-audio-only.aar`. The Apple audio-only job then needs `ios` as well
+(`plan.outputs.run_ios_audio_only`), so an Android-only dispatch builds no Apple
+job.
 
 A release that builds only some products copies the others from the latest
 non-draft, non-pre-release release of the same major.minor (the `github_release`
