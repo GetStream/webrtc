@@ -90,6 +90,21 @@ audio_only_bad="$("${layout_make[@]}" test ios AUDIO_ONLY=1 2>&1 || true)"
 printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only'
 audio_only_bad="$("${layout_make[@]}" build macos AUDIO_ONLY=1 2>&1 || true)"
 printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only: make build|package ios'
+# Android: same overlay, own out dir, libwebrtc-audio-only.aar.
+android_audio="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a AUDIO_ONLY=1)"
+printf '%s\n' "$android_audio" | grep -q 'stream_audio_only = true'
+printf '%s\n' "$android_audio" | grep -q 'target_cpu = "arm64"'
+[[ "$(printf '%s\n' "$android_audio" | grep 'use_thin_lto' | tail -n 1)" == 'use_thin_lto = true' ]]
+audio_android_gen="$("${layout_make[@]}" -n gen TARGET=android-arm64-v8a AUDIO_ONLY=1)"
+[[ "$audio_android_gen" == *'--overlay audio-only'* && "$audio_android_gen" == *'/out/audio-only/android-arm64-v8a'* ]]
+[[ "$("${layout_make[@]}" -n gen TARGET=android-arm64-v8a)" != *'overlay audio-only'* ]]
+audio_android_plan="$("${layout_make[@]}" -n package-android AUDIO_ONLY=1)"
+[[ "$audio_android_plan" == *'--audio-only'* && "$audio_android_plan" == *'/out/audio-only"'* ]]
+[[ "$("${layout_make[@]}" -n package-android)" != *'--audio-only'* ]]
+audio_only_bad="$("${layout_make[@]}" test android AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only: make build|package ios|android'
+audio_only_bad="$("${layout_make[@]}" build android AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'lacks the audio-only build (PR #159)'
 # A webrtc_ref without stream_audio_only (PR #159) fails early and clearly.
 audio_only_bad="$("${layout_make[@]}" build ios AUDIO_ONLY=1 2>&1 || true)"
 printf '%s\n' "$audio_only_bad" | grep -q 'lacks the audio-only build (PR #159)'
@@ -109,13 +124,6 @@ android="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a)"
 printf '%s\n' "$android" | grep -q 'target_os = "android"'
 printf '%s\n' "$android" | grep -q 'target_cpu = "arm64"'
 [[ "$android" != *stream_audio_only* ]]
-audio_only="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a ANDROID_VARIANT=audio-only)"
-printf '%s\n' "$audio_only" | grep -q 'stream_audio_only = true'
-printf '%s\n' "$audio_only" | grep -q 'target_cpu = "arm64"'
-ios_audio="$("${layout_make[@]}" -s print-gn-args TARGET=ios-arm64-device ANDROID_VARIANT=audio-only)"
-[[ "$ios_audio" == "$text" ]]
-bad_variant="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a ANDROID_VARIANT=video 2>&1 || true)"
-printf '%s\n' "$bad_variant" | grep -q 'ANDROID_VARIANT must be empty or audio-only'
 
 bad_arch="$("$ROOT/scripts/run-android-tests.sh" --check-args --arch ppc 2>&1 || true)"
 printf '%s\n' "$bad_arch" | grep -q 'ARCH must be x64 or arm64'
@@ -692,8 +700,17 @@ done
 grep -q 'out/audio-only/_package/ios/WebRTC.xcframework.zip' "$gha/workflows/_make.yml"
 grep -q 'name: audio-only-products-ios$' "$gha/workflows/_make.yml"
 ! grep -q 'macos-audio-only' "$gha/workflows/_make.yml"
-grep -q 'needs: \[plan, build_ios, build_ios_audio_only, build_macos, build_android, build_windows\]' "$gha/workflows/_make.yml"
+grep -q 'needs: \[plan, build_ios, build_ios_audio_only, build_macos, build_android, build_android_audio_only, build_windows\]' "$gha/workflows/_make.yml"
 grep -q '(inputs.ios || inputs.macos || inputs.audio_only) && fromJSON' "$gha/workflows/_make.yml"
+# audio_only with android adds the Android audio-only AAR.
+grep -q 'run_android_audio_only: ${{ inputs.audio_only && inputs.android }}' "$gha/workflows/_make.yml"
+android_job="$(sed -n "/^  build_android_audio_only:/,/^  test_ios:\$/p" "$gha/workflows/_make.yml" | sed '$d')"
+[[ "$android_job" == *"needs.plan.outputs.run_android_audio_only == 'true'"* ]]
+[[ "$android_job" == *'CONFIG: release'* ]]
+[[ "$android_job" == *'AUDIO_ONLY: "1"'* ]]
+[[ "$android_job" == *"'audio-only-products-android'"* ]]
+[[ "$android_job" != *'build-cache'* ]]
+grep -q 'final-android/libwebrtc-audio-only.aar' "$gha/workflows/_make.yml"
 # The regular products-* download cannot match the audio-only artifacts, nor the other way round.
 if grep -q 'name: products-.*audio-only' "$gha/workflows/_make.yml"; then
   echo "audio-only artifacts must not match the products-* download" >&2

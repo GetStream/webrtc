@@ -84,6 +84,19 @@ which only Update WebRTC Build Cache pushes, so a release never waits on an
 upload. Release attaches both ZIPs and
 `webrtc-apple-audio-only.cdx.json`.
 
+## Audio-only Android build
+
+`make build|package android AUDIO_ONLY=1` applies the same overlay to the
+Android slices in `$(OUT)/audio-only` and packages `libwebrtc-audio-only.aar`
+(`libwebrtc-repackaged-audio-only.aar` with `io.getstream.webrtc`) under
+`$(PRODUCTS)`, next to the regular AAR. `sdk/android` swaps the software video
+codec JNI targets for stubs under `stream_audio_only`, so the Java API and
+`verify-android-natives.sh` stay unchanged. No tests, no build cache, no SBOM.
+In CI, `audio_only` with `android` adds the job `build_android_audio_only`
+(`CONFIG=release`, both namespaces, artifacts `audio-only-products-android` and
+`audio-only-products-android-repackaged`); Release attaches
+`libwebrtc-audio-only.aar`.
+
 A release that builds only some products copies the others from the latest
 non-draft, non-pre-release release of the same major.minor (the `github_release`
 job, `fill` step; it warns and publishes partially when there is none). The
@@ -107,7 +120,7 @@ version, so they survive promote-release.
 
 - `Makefile` — verb + platform dispatch
 - `gn/common.args` — Stream policy GN args
-- `gn/audio-only.args` — overlay for `AUDIO_ONLY=1`
+- `gn/audio-only.args` — overlay for `AUDIO_ONLY=1` (iOS and Android)
 - `gn/slices.tsv` — slice → ninja target + GN overlay
 - `scripts/bootstrap.sh` — wrap this checkout as Chromium `webrtc/src`
 - `webrtc.mk` — catch-all parent `webrtc/Makefile` template (copied if missing)
@@ -245,7 +258,6 @@ Hetzner inputs. Composite actions must not use `${{ secrets.* }}`.
 | `ZIP` | Defaults to `1` for Apple package commands (`0` opts out); `0` for combine/Windows (`1` opts in). |
 | `XCFRAMEWORK` | input for `make rename apple` (default `$(PRODUCTS)/WebRTC.xcframework`) |
 | `ANDROID_NAMESPACE` | `org.webrtc` (default) or `io.getstream.webrtc`. The latter rewrites sources before `make build android` and packages `libwebrtc-repackaged.aar`. |
-| `ANDROID_VARIANT` | Empty (default) or `audio-only`. `audio-only` adds `gn/android-audio-only.args` to Android slices and packages `libwebrtc-audio-only.aar` (`libwebrtc-repackaged-audio-only.aar` with `io.getstream.webrtc`). |
 | `AAR` | input for `make rename android` (default `$(PRODUCTS)/libwebrtc.aar`) |
 | `RENAMED` | output dir for `make rename` (default `$(PRODUCTS)/renamed`) |
 | `SKIP_DEPS` | `1` skips gclient sync only; build still runs. Default `0`. |

@@ -26,6 +26,11 @@
 # builds only some products copies the rest from the latest release of the
 # same major.minor. run_tests=false lets a release publish without the test
 # jobs.
+#
+# With android, audio_only also builds libwebrtc-audio-only.aar
+# (make ... android AUDIO_ONLY=1, no build cache, no tests; artifacts
+# audio-only-products-android*), and Release attaches it next to
+# libwebrtc.aar.
 
 name: WebRTC make
 
@@ -52,7 +57,7 @@ on:
         required: true
         type: boolean
       audio_only:
-        description: "Include the Apple audio-only xcframework (WebRTCAudioOnly: iOS and Catalyst)"
+        description: "Include audio-only builds: the Apple xcframework (WebRTCAudioOnly: iOS and Catalyst) and, with android, libwebrtc-audio-only.aar"
         required: false
         type: boolean
         default: false
@@ -65,11 +70,6 @@ on:
         required: true
         type: string
       android_arch:
-        required: false
-        type: string
-        default: ""
-      android_variant:
-        description: Android build variant, standard or audio-only. Empty means standard. Build mode only.
         required: false
         type: string
         default: ""
@@ -146,28 +146,12 @@ jobs:
         if: ${{ inputs.android }}
         env:
           ANDROID_ARCH: ${{ inputs.android_arch }}
-          ANDROID_VARIANT: ${{ inputs.android_variant }}
-          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           if [[ -n "${ANDROID_ARCH}" && "${ANDROID_ARCH}" =~ [[:space:]] ]]; then
             echo "::error::android_arch accepts a single ABI, for example arm64-v8a."
             exit 1
           fi
-          case "${ANDROID_VARIANT}" in
-            ""|standard) ;;
-            audio-only)
-              # Package and release pass libwebrtc.aar through by name.
-              if [[ "${MODE}" != "build" ]]; then
-                echo "::error::android_variant=audio-only is supported in build mode only (got mode '${MODE}')."
-                exit 1
-              fi
-              ;;
-            *)
-              echo "::error::android_variant must be standard or audio-only (got '${ANDROID_VARIANT}')."
-              exit 1
-              ;;
-          esac
 
   plan:
     name: Plan
@@ -185,6 +169,7 @@ jobs:
       android_target_os: ${{ steps.plan.outputs.android_target_os }}
       windows_target_os: ${{ steps.plan.outputs.windows_target_os }}
       linux_target_os: ${{ steps.plan.outputs.linux_target_os }}
+      run_android_audio_only: ${{ inputs.audio_only && inputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -485,7 +470,6 @@ jobs:
           SKIP_DEPS: "1"
           ANDROID_ARCH: ${{ inputs.android_arch }}
           ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
-          ANDROID_VARIANT: ${{ inputs.android_variant == 'audio-only' && 'audio-only' || '' }}
         run: |
           set -euo pipefail
           extra=()
@@ -502,7 +486,6 @@ jobs:
           SKIP_DEPS: "1"
           ANDROID_ARCH: ${{ inputs.android_arch }}
           ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
-          ANDROID_VARIANT: ${{ inputs.android_variant == 'audio-only' && 'audio-only' || '' }}
         run: |
           set -euo pipefail
           extra=()
@@ -529,7 +512,6 @@ jobs:
           SBOM: ${{ github.workspace }}/sbom/android.cdx.json
           ANDROID_ARCH: ${{ inputs.android_arch }}
           ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
-          ANDROID_VARIANT: ${{ inputs.android_variant == 'audio-only' && 'audio-only' || '' }}
         run: |
           set -euo pipefail
           extra=()
@@ -546,6 +528,73 @@ jobs:
           name: ${{ matrix.android_namespace == 'io.getstream.webrtc' && 'sbom-part-android-repackaged' || 'sbom-part-android' }}
           path: sbom/android.cdx.json
           if-no-files-found: ignore
+          retention-days: 7
+
+  build_android_audio_only:
+    name: Build Android audio-only
+    needs: [plan]
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && needs.plan.outputs.run_android_audio_only == 'true' }}
+    runs-on: { group: github-public-amd64-4core }
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        android_namespace:
+          - org.webrtc
+          - io.getstream.webrtc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          ref: ${{ inputs.webrtc_ref }}
+      - uses: ./src/.github/actions/restore-tree
+        with:
+          webrtc_ref: ${{ inputs.webrtc_ref }}
+          target_os: ${{ needs.plan.outputs.android_target_os }}
+          cache_key: build-android
+          install_android_packages: "true"
+      # No build cache: audio-only caches exist for ios only. Always release: the
+      # audio-only arguments use ThinLTO, which needs is_debug=false.
+      - name: Build Android audio-only
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          PRODUCTS: ${{ github.workspace }}/products
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+          ANDROID_ARCH: ${{ inputs.android_arch }}
+          ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ -n "${ANDROID_ARCH}" ]]; then
+            extra+=(ARCHS="${ANDROID_ARCH}")
+          fi
+          make build android "${extra[@]}"
+      - name: Package Android audio-only
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          PRODUCTS: ${{ github.workspace }}/products
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+          ANDROID_ARCH: ${{ inputs.android_arch }}
+          ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ -n "${ANDROID_ARCH}" ]]; then
+            extra+=(ARCHS="${ANDROID_ARCH}")
+          fi
+          make package android "${extra[@]}"
+      - name: Upload Android audio-only AAR
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.android_namespace == 'io.getstream.webrtc' && 'audio-only-products-android-repackaged' || 'audio-only-products-android' }}
+          path: products
+          if-no-files-found: error
           retention-days: 7
 
   test_ios:
@@ -774,8 +823,8 @@ jobs:
 
   package:
     name: Package
-    needs: [plan, build_ios, build_ios_audio_only, build_macos, build_android, build_windows]
-    if: ${{ always() && !cancelled() && (inputs.mode == 'package' || inputs.mode == 'release') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.build_ios.result == 'success' || needs.build_ios_audio_only.result == 'success' || needs.build_macos.result == 'success' || needs.build_android.result == 'success' || needs.build_windows.result == 'success') }}
+    needs: [plan, build_ios, build_ios_audio_only, build_macos, build_android, build_android_audio_only, build_windows]
+    if: ${{ always() && !cancelled() && (inputs.mode == 'package' || inputs.mode == 'release') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.build_ios.result == 'success' || needs.build_ios_audio_only.result == 'success' || needs.build_macos.result == 'success' || needs.build_android.result == 'success' || needs.build_android_audio_only.result == 'success' || needs.build_windows.result == 'success') }}
     runs-on: ${{ (inputs.ios || inputs.macos || inputs.audio_only) && fromJSON('{"group":"scaleway-macos"}') || fromJSON('{"group":"github-public-amd64-4core"}') }}
     timeout-minutes: 60
     steps:
@@ -869,6 +918,23 @@ jobs:
           if [[ -n "${license}" ]]; then
             cp "${license}" "${GITHUB_WORKSPACE}/final-android/LICENSE.md"
           fi
+
+      # The release file is the org.webrtc AAR, as for libwebrtc.aar.
+      - name: Download Android audio-only AAR
+        if: ${{ needs.plan.outputs.run_android_audio_only == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audio-only-products-android
+          path: audio-only-android-in
+
+      - name: Pass through Android audio-only AAR
+        if: ${{ needs.plan.outputs.run_android_audio_only == 'true' }}
+        run: |
+          set -euo pipefail
+          src="${GITHUB_WORKSPACE}/audio-only-android-in/libwebrtc-audio-only.aar"
+          test -f "${src}"
+          mkdir -p "${GITHUB_WORKSPACE}/final-android"
+          cp "${src}" "${GITHUB_WORKSPACE}/final-android/libwebrtc-audio-only.aar"
 
       - name: Pass through Windows products
         if: ${{ inputs.windows }}
@@ -1098,6 +1164,7 @@ jobs:
           groups=(
             "WebRTC.xcframework.zip WebRTC.dSYMs.zip webrtc-apple.cdx.json"
             "libwebrtc.aar webrtc-android.cdx.json"
+            "libwebrtc-audio-only.aar"
             "WebRTCAudioOnly.xcframework.zip WebRTCAudioOnly.dSYMs.zip webrtc-apple-audio-only.cdx.json"
             "LICENSE.md"
           )
