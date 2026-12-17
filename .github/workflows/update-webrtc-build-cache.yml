@@ -59,12 +59,13 @@ on:
           - both
         default: release
       targets:
-        description: production, tests, or both.
+        description: production, tests, both, or audio-only (only the audio-only iOS cache).
         type: choice
         options:
           - production
           - tests
           - both
+          - audio-only
         default: production
       git_cache_tag:
         description: webrtc-cache tag to restore.
@@ -93,7 +94,7 @@ on:
         type: string
         default: release
       targets:
-        description: production, tests, or both.
+        description: production, tests, both, or audio-only (only the audio-only iOS cache).
         type: string
         default: production
       git_cache_tag:
@@ -149,9 +150,9 @@ jobs:
                       "configuration must be debug, release, or both "
                       f"(got {configuration!r})"
                   )
-              if targets not in ("production", "tests", "both"):
+              if targets not in ("production", "tests", "both", "audio-only"):
                   sys.exit(
-                      "targets must be production, tests, or both "
+                      "targets must be production, tests, both, or audio-only "
                       f"(got {targets!r})"
                   )
 
@@ -188,6 +189,10 @@ jobs:
                       variants.append({"configuration": "release", "kind": "audio-only"})
               if targets in ("tests", "both"):
                   variants.append({"configuration": "debug", "kind": "test"})
+              if targets == "audio-only":
+                  if audio_only != "true":
+                      sys.exit("this ref has no stream_audio_only GN argument")
+                  variants.append({"configuration": "release", "kind": "audio-only"})
               if not variants:
                   sys.exit("no build-cache variants selected")
 
