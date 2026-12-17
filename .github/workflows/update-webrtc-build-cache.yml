@@ -18,8 +18,8 @@
 # both. The same name is pulled before the build and pushed after it.
 #
 # Production with a release configuration also builds the audio-only
-# variant (make build ios|macos AUDIO_ONLY=1): images
-# ghcr.io/getstream/webrtc-build-cache-release-<platform>-audio-only
+# variant (make build ios AUDIO_ONLY=1): images
+# ghcr.io/getstream/webrtc-build-cache-release-ios-audio-only
 # holding out/audio-only/<slice>. Releases pull them and never push. A ref
 # without the stream_audio_only GN argument skips them with a notice.
 #
@@ -194,7 +194,7 @@ jobs:
               include = []
               for platform in platforms:
                   for variant in variants:
-                      if variant["kind"] == "audio-only" and platform["platform"] == "android":
+                      if variant["kind"] == "audio-only" and platform["platform"] != "ios":
                           continue
                       include.append({**platform, **variant})
               json.dump(include, sys.stdout)
