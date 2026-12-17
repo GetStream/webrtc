@@ -61,25 +61,27 @@ the workflows do not call it.
 
 ## Audio-only Apple build
 
-`make build|package ios|macos AUDIO_ONLY=1` builds the audio-only framework
-(`stream_audio_only`; GN overlay `gn/audio-only.args`) with the regular slices:
-device, simulator and Catalyst for `ios` (`SKIP_MACCATALYST=1` drops Catalyst),
-arm64 and x64 for `macos`. It builds in `$(OUT)/audio-only` and has no tests.
-It fails early when `$(WEBRTC_SRC)/webrtc.gni` has no `stream_audio_only` (a
-webrtc_ref from before PR #159). The overlay turns on ThinLTO, which needs lld.
-The Catalyst slices link with ld64 (`use_lld=false` in `gn/slices.tsv`), so they
-also set `use_thin_lto=false`.
+`make build|package ios AUDIO_ONLY=1` builds the audio-only framework
+(`stream_audio_only`; GN overlay `gn/audio-only.args`) with the regular iOS
+slices: device, simulator and Catalyst (`SKIP_MACCATALYST=1` drops Catalyst).
+macOS is not part of it yet: `mac_framework_objc` ignores `stream_audio_only`,
+so `AUDIO_ONLY=1` refuses `macos`. It builds in `$(OUT)/audio-only` and has no
+tests. It fails early when `$(WEBRTC_SRC)/webrtc.gni` has no `stream_audio_only`
+(a webrtc_ref from before PR #159). The overlay turns on ThinLTO, which needs
+lld. The Catalyst slices link with ld64 (`use_lld=false` in `gn/slices.tsv`), so
+the Makefile (`audio_catalyst_args`) adds `use_thin_lto=false` for them, for
+`AUDIO_ONLY=1` only. The regular `args.gn` is unchanged.
 
 GN fixes the framework name to `WebRTC`, so `package` leaves the products under
-their regular names in `$(OUT)/audio-only/_package/<platform>` (never under
+their regular names in `$(OUT)/audio-only/_package/ios` (never under
 `$(PRODUCTS)`, so a plain `make combine` cannot see them). The `package` CI job
-combines the platforms with `make combine`, then renames the result with
-`rename-apple.sh --new WebRTCAudioOnly` (the xcframework and the dSYMs) and zips
-`WebRTCAudioOnly.xcframework.zip` and `WebRTCAudioOnly.dSYMs.zip`. The CI jobs
-`build_ios_audio_only` and `build_macos_audio_only` always use `CONFIG=release`.
-They pull the build cache `webrtc-build-cache-release-<platform>-audio-only`
-(members `out/audio-only/<slice>`), which only Update WebRTC Build Cache pushes,
-so a release never waits on an upload. Release attaches both ZIPs and
+renames them with `rename-apple.sh --new WebRTCAudioOnly` (the xcframework and
+the dSYMs) and zips `WebRTCAudioOnly.xcframework.zip` and
+`WebRTCAudioOnly.dSYMs.zip`. The CI job `build_ios_audio_only` always uses
+`CONFIG=release`. It pulls the build cache
+`webrtc-build-cache-release-ios-audio-only` (members `out/audio-only/<slice>`),
+which only Update WebRTC Build Cache pushes, so a release never waits on an
+upload. Release attaches both ZIPs and
 `webrtc-apple-audio-only.cdx.json`.
 
 A release that builds only some products copies the others from the latest

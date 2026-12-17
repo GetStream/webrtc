@@ -46,14 +46,14 @@ build-members-for <ios|macos|android> [production|test|audio-only]
   Print the ARCHIVE_MEMBERS for that build. production is the default.
   production packs the slice directories. test packs the debug test
   output directory. audio-only packs the slice directories under
-  out/audio-only (ios and macos only).
+  out/audio-only (ios only).
 
 build-image-for <ios|macos|android> <debug|release> <production|test|audio-only>
   Print the GHCR image. production is
   webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform>.
-  audio-only is webrtc-build-cache-release-<platform>-audio-only.
-  Test caches are debug only. Audio-only caches are release only.
+  audio-only is webrtc-build-cache-release-ios-audio-only.
+  Test caches are debug only. Audio-only caches are release ios only.
 
 build-fingerprint
   Print a sha256 of file sizes and paths under $ARCHIVE_MEMBERS in
@@ -233,9 +233,8 @@ cmd_build_members_for() {
     audio-only)
       case "$platform" in
         ios) printf '%s\n' "out/audio-only/ios-* out/audio-only/catalyst-*" ;;
-        macos) printf '%s\n' "out/audio-only/macos-*" ;;
         *)
-          echo "audio-only caches exist for ios and macos" >&2
+          echo "audio-only caches exist for ios only" >&2
           return 1
           ;;
       esac
@@ -288,11 +287,11 @@ cmd_build_image_for() {
     return 1
   fi
   if [[ "$kind" == audio-only ]]; then
-    if [[ "$configuration" != release || "$platform" == android ]]; then
-      echo "audio-only caches are release only, for ios and macos" >&2
+    if [[ "$configuration" != release || "$platform" != ios ]]; then
+      echo "audio-only caches are release only, for ios only" >&2
       return 1
     fi
-    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-release-${platform}-audio-only"
+    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-release-ios-audio-only"
     return 0
   fi
   if [[ "$kind" == test ]]; then
