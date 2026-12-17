@@ -98,11 +98,45 @@ Android slices in `$(OUT)/audio-only` and packages `libwebrtc-audio-only.aar`
 `$(PRODUCTS)`, next to the regular AAR. `sdk/android` swaps the software video
 codec JNI targets for stubs under `stream_audio_only`, so the Java API and
 `verify-android-natives.sh` stay unchanged. No tests and no SBOM. In CI the job
-`build_android_audio_only` (`CONFIG=release`, both namespaces, artifacts
-`audio-only-products-android` and `audio-only-products-android-repackaged`)
-pulls the build cache `webrtc-build-cache-<configuration>-android-audio-only` (members
-`out/audio-only/android-*`; only Update WebRTC Build Cache pushes it), and
-Release attaches `libwebrtc-audio-only.aar`.
+`build_android_audio_only` (both namespaces, artifacts `audio-only-products-android`
+and `audio-only-products-android-repackaged`) pulls the build cache for its
+namespace (see below), and Release attaches `libwebrtc-audio-only.aar`.
+
+### Android build caches
+
+Each namespace has its own caches, because the rewrite to `io.getstream.webrtc`
+changes the JNI names and ninja would rebuild everything that depends on them.
+Members are `out/android-*` (production) and `out/audio-only/android-*`
+(audio-only) for both. `webrtc-cache.sh build-image-for` takes the namespace as
+an optional fourth argument; the pull and push actions take a `namespace` input
+(empty is `org.webrtc`). Update WebRTC Build Cache builds and pushes every row
+below, with `ANDROID_NAMESPACE` set to the row's namespace.
+
+| Job | Namespace | Config | Image (`ghcr.io/getstream/`) |
+|---|---|---|---|
+| `build_android` | `org.webrtc` | release / debug | `webrtc-build-cache-<config>-android` |
+| `build_android` | `io.getstream.webrtc` | release / debug | `webrtc-build-cache-<config>-android-repackaged` |
+| `build_android_audio_only` | `org.webrtc` | release / debug | `webrtc-build-cache-<config>-android-audio-only` |
+| `build_android_audio_only` | `io.getstream.webrtc` | release / debug | `webrtc-build-cache-<config>-android-repackaged-audio-only` |
+| `test_android` | `org.webrtc` | debug | `webrtc-test-cache-android` |
+
+The rewrite runs in `make build android` (the `rewrite-android-namespace`
+prerequisite), after `pull-build-cache` has restored `out/` and aged the
+sources to the year 2000. The sources are a fresh checkout, not a cached tree.
+By default the rewrite gives each file it changes a new modification time. That
+is wanted locally: after a `make build android` with org.webrtc, a build with
+`ANDROID_NAMESPACE=io.getstream.webrtc` in the same tree must rebuild the JNI
+headers and re-run GN for the renamed library. In CI that rebuilds the whole
+Java and JNI side, because every rewritten file looks newer than the restored
+cache. So `pull-build-cache` exports `STREAM_REWRITE_KEEP_MTIMES=1` through
+`GITHUB_ENV` when, and only when, the `namespace` input is `io.getstream.webrtc`
+and it restored that namespace's image and aged the sources (not on a cache
+miss, a failed fetch of the cached revision or a DEPS change; a build cache
+never falls back to another image). The Makefile then passes `--keep-mtimes` to
+`rewrite-android-namespace.sh`, which keeps each rewritten file's mtime
+(`touch -r` the backup), so ninja rebuilds only what changed since the cached
+revision. Local builds do not set the variable.
+`scripts/tests/rewrite-android-namespace-test.sh` asserts both modes.
 
 ## CI inputs
 

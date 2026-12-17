@@ -16,6 +16,10 @@ inputs:
   kind:
     description: production, test, or audio-only.
     required: true
+  namespace:
+    description: Android namespace the build ran in, org.webrtc or io.getstream.webrtc. Empty is org.webrtc. io.getstream.webrtc has its own images.
+    required: false
+    default: ""
   tag:
     description: Tag to pull. A missing tag leaves the build outputs absent.
     required: false
@@ -71,6 +75,7 @@ runs:
         PLATFORM: ${{ inputs.platform }}
         CONFIGURATION: ${{ inputs.configuration }}
         KIND: ${{ inputs.kind }}
+        NAMESPACE: ${{ inputs.namespace }}
         CACHE_TAG: ${{ inputs.tag }}
       run: |
         set -euo pipefail
@@ -78,7 +83,7 @@ runs:
         # Assign before export. export VAR="$(...)" returns the status of
         # export, so a failed build-image-for would leave CACHE_IMAGE empty
         # and pull the git cache instead.
-        CACHE_IMAGE="$("$script" build-image-for "$PLATFORM" "$CONFIGURATION" "$KIND")"
+        CACHE_IMAGE="$("$script" build-image-for "$PLATFORM" "$CONFIGURATION" "$KIND" "$NAMESPACE")"
         ARCHIVE_MEMBERS="$("$script" build-members-for "$PLATFORM" "$KIND")"
         ARCHIVE_ROOT="${GITHUB_WORKSPACE}"
         export CACHE_IMAGE ARCHIVE_ROOT ARCHIVE_MEMBERS
@@ -100,6 +105,7 @@ runs:
       env:
         RESTORED_FROM: ${{ steps.pull.outputs.restored_from }}
         CACHED_REV: ${{ steps.pull.outputs.restored_revision }}
+        NAMESPACE: ${{ inputs.namespace }}
       run: |
         set -euo pipefail
         if [[ "${RESTORED_FROM}" == empty || -z "${CACHED_REV}" ]]; then
@@ -124,6 +130,15 @@ runs:
           -path '*/.git' -prune -o \
           -path 'src/out' -prune -o \
           -print0 | xargs -0 touch -h -t 200001010000
+        # The restored out/ came from this namespace's image, which was built
+        # from the rewritten sources, so the rewrite must not give the aged
+        # files new timestamps (make rewrite-android-namespace). Set only here:
+        # on a miss, a failed fetch or a DEPS change the rewrite keeps its
+        # fresh timestamps and ninja rebuilds. The pull never falls back to
+        # another image for a build cache.
+        if [[ "${NAMESPACE}" == io.getstream.webrtc ]]; then
+          echo "STREAM_REWRITE_KEEP_MTIMES=1" >> "${GITHUB_ENV}"
+        fi
         head="$(git -C src rev-parse HEAD)"
         if [[ "${head}" == "${CACHED_REV}" ]]; then
           echo "source matches cached revision ${CACHED_REV}"

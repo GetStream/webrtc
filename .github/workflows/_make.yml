@@ -568,6 +568,7 @@ jobs:
           platform: android
           configuration: ${{ inputs.config }}
           kind: production
+          namespace: ${{ matrix.android_namespace }}
       - name: Build Android
         working-directory: src/stream_build
         env:
@@ -669,6 +670,7 @@ jobs:
           platform: android
           configuration: ${{ inputs.config }}
           kind: audio-only
+          namespace: ${{ matrix.android_namespace }}
       - name: Build Android audio-only
         working-directory: src/stream_build
         env:

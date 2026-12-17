@@ -16,6 +16,10 @@ inputs:
   kind:
     description: production, test, or audio-only.
     required: true
+  namespace:
+    description: Android namespace the build ran in, org.webrtc or io.getstream.webrtc. Empty is org.webrtc. io.getstream.webrtc has its own images.
+    required: false
+    default: ""
   tag:
     description: Immutable registry tag. latest is rejected.
     required: true
@@ -67,6 +71,7 @@ runs:
         PLATFORM: ${{ inputs.platform }}
         CONFIGURATION: ${{ inputs.configuration }}
         KIND: ${{ inputs.kind }}
+        NAMESPACE: ${{ inputs.namespace }}
         CACHE_TAG: ${{ inputs.tag }}
         UPDATE_LATEST: ${{ inputs.update_latest }}
         GIT_REVISION: ${{ inputs.revision }}
@@ -77,7 +82,7 @@ runs:
         # Assign before export. export VAR="$(...)" returns the status of
         # export, so a failed build-image-for would push the git cache and
         # could move its latest tag.
-        CACHE_IMAGE="$("$script" build-image-for "$PLATFORM" "$CONFIGURATION" "$KIND")"
+        CACHE_IMAGE="$("$script" build-image-for "$PLATFORM" "$CONFIGURATION" "$KIND" "$NAMESPACE")"
         ARCHIVE_MEMBERS="$("$script" build-members-for "$PLATFORM" "$KIND")"
         ARCHIVE_ROOT="${GITHUB_WORKSPACE}"
         export CACHE_IMAGE ARCHIVE_ROOT ARCHIVE_MEMBERS

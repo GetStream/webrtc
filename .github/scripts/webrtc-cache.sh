@@ -48,12 +48,17 @@ build-members-for <ios|macos|android> [production|test|audio-only]
   output directory. audio-only packs the slice directories under
   out/audio-only.
 
-build-image-for <ios|macos|android> <debug|release> <production|test|audio-only>
+build-image-for <ios|macos|android> <debug|release> <production|test|audio-only> [org.webrtc|io.getstream.webrtc]
   Print the GHCR image. production is
   webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform>.
   audio-only is webrtc-build-cache-<configuration>-<platform>-audio-only.
-  Test caches are debug only.
+  Test caches are debug only. The optional Android namespace (default
+  org.webrtc) selects the image the build ran in: io.getstream.webrtc adds
+  -repackaged after the platform, as in webrtc-build-cache-release-android-repackaged
+  and webrtc-build-cache-release-android-repackaged-audio-only. The two
+  namespaces build different JNI names, so they cannot share a cache. Only
+  production and audio-only on android take io.getstream.webrtc.
 
 build-fingerprint
   Print a sha256 of file sizes and paths under $ARCHIVE_MEMBERS in
@@ -263,10 +268,26 @@ cmd_build_image_for() {
   local platform="${1:-}"
   local configuration="${2:-}"
   local kind="${3:-}"
+  local namespace="${4:-org.webrtc}"
+  local suffix=""
   case "$platform" in
     ios|macos|android) ;;
     *)
       echo "platform must be ios, macos, or android" >&2
+      return 1
+      ;;
+  esac
+  case "$namespace" in
+    org.webrtc) ;;
+    io.getstream.webrtc)
+      if [[ "$platform" != android || "$kind" == test ]]; then
+        echo "only android production and audio-only caches have a repackaged image" >&2
+        return 1
+      fi
+      suffix="-repackaged"
+      ;;
+    *)
+      echo "namespace must be org.webrtc or io.getstream.webrtc" >&2
       return 1
       ;;
   esac
@@ -291,14 +312,14 @@ cmd_build_image_for() {
   if [[ "$kind" == audio-only ]]; then
     # The members case below is the list of platforms with an audio-only cache.
     cmd_build_members_for "$platform" audio-only >/dev/null || return 1
-    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-${configuration}-${platform}-audio-only"
+    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-${configuration}-${platform}${suffix}-audio-only"
     return 0
   fi
   if [[ "$kind" == test ]]; then
     printf '%s\n' "ghcr.io/getstream/webrtc-test-cache-${platform}"
     return 0
   fi
-  printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-${configuration}-${platform}"
+  printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-${configuration}-${platform}${suffix}"
 }
 
 # Prints one relative path per line. Git-cache mode requires the cache.

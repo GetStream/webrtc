@@ -17,6 +17,11 @@
 # Tests are always debug, including when configuration is release or
 # both. The same name is pulled before the build and pushed after it.
 #
+# Android has one image per namespace: io.getstream.webrtc adds -repackaged
+# after the platform (webrtc-build-cache-<configuration>-android-repackaged
+# and -android-repackaged-audio-only), because the namespace rewrite changes
+# the JNI names. Tests run org.webrtc only.
+#
 # Production also builds the audio-only variant, in each configuration it
 # builds, for every platform above (make build <platform> AUDIO_ONLY=1): images
 # ghcr.io/getstream/webrtc-build-cache-<configuration>-<platform>-audio-only
@@ -184,10 +189,18 @@ jobs:
               if not variants:
                   sys.exit("no build-cache variants selected")
 
+              # Each Android namespace has its own images: the rewrite to
+              # io.getstream.webrtc changes the JNI names. Tests run org.webrtc only.
               include = []
               for platform in platforms:
                   for variant in variants:
-                      include.append({**platform, **variant})
+                      namespaces = [""]
+                      if platform["platform"] == "android":
+                          namespaces = ["org.webrtc"]
+                          if variant["kind"] != "test":
+                              namespaces.append("io.getstream.webrtc")
+                      for namespace in namespaces:
+                          include.append({**platform, **variant, "namespace": namespace})
               json.dump(include, sys.stdout)
           """))
           PY
@@ -200,7 +213,7 @@ jobs:
           echo "variants: ${include}"
 
   publish:
-    name: Publish ${{ matrix.kind }} ${{ matrix.configuration }} (${{ matrix.platform }})
+    name: Publish ${{ matrix.kind }} ${{ matrix.configuration }} (${{ matrix.platform }}${{ matrix.namespace == 'io.getstream.webrtc' && ' repackaged' || '' }})
     needs: plan
     runs-on: ${{ matrix.runs_on == 'ubuntu-latest' && fromJSON('{"group":"github-public-amd64-4core"}') || fromJSON('{"group":"scaleway-macos"}') }}
     timeout-minutes: 360
@@ -277,6 +290,7 @@ jobs:
           platform: ${{ matrix.platform }}
           configuration: ${{ matrix.configuration }}
           kind: ${{ matrix.kind }}
+          namespace: ${{ matrix.namespace }}
 
       - id: before
         name: Fingerprint pulled build outputs
@@ -299,6 +313,7 @@ jobs:
           SKIP_DEPS: "1"
           KIND: ${{ matrix.kind }}
           PLATFORM: ${{ matrix.platform }}
+          ANDROID_NAMESPACE: ${{ matrix.namespace || 'org.webrtc' }}
         run: |
           set -euo pipefail
           df -h "${GITHUB_WORKSPACE}" || true
@@ -333,6 +348,7 @@ jobs:
           platform: ${{ matrix.platform }}
           configuration: ${{ matrix.configuration }}
           kind: ${{ matrix.kind }}
+          namespace: ${{ matrix.namespace }}
           tag: ${{ steps.resolved.outputs.tag }}
           update_latest: ${{ steps.resolved.outputs.update_latest }}
           revision: ${{ steps.src.outputs.sha }}
