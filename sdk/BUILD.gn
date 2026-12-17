@@ -1796,6 +1796,15 @@ if (is_ios || is_mac) {
           ldflags += [ "-Wl,-force_load," + rebase_path(
                            "$target_out_dir/libpeerconnectionfactory_base_objc.a",
                            root_build_dir) ]
+
+          # Wrapper SDKs rename the framework after the build, for example
+          # stream-video-swift-webrtc ships it as StreamWebRTCAudioOnly, and
+          # install_name_tool rewrites the install name to the longer name. The
+          # smaller audio-only binary can leave too little room after its load
+          # commands: on the x86_64 simulator slice only 16 bytes, and
+          # install_name_tool then fails with "larger updated load commands do
+          # not fit". Reserve the room for any install name.
+          ldflags += [ "-Wl,-headerpad_max_install_names" ]
         }
 
         deps = [
