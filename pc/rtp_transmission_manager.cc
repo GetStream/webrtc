@@ -502,6 +502,10 @@ PLAN_B_ONLY void RtpTransmissionManager::CreateVideoReceiverPlanB(
     const RtpSenderInfo& remote_sender_info) {
   RTC_DCHECK(!IsUnifiedPlan());
   RTC_DCHECK(!closed_);
+#if defined(STREAM_AUDIO_ONLY)
+  // Video m= sections are rejected, so there is no remote video sender.
+  RTC_CHECK_NOTREACHED();
+#else
   std::vector<scoped_refptr<MediaStreamInterface>> streams;
   streams.push_back(scoped_refptr<MediaStreamInterface>(stream));
   // TODO(https://crbug.com/webrtc/9480): When we remove remote_streams(), use
@@ -524,6 +528,7 @@ PLAN_B_ONLY void RtpTransmissionManager::CreateVideoReceiverPlanB(
   RunWithObserver(
       [&](auto observer) { observer->OnAddTrack(receiver, streams); });
   NoteUsageEvent(UsageEvent::VIDEO_ADDED);
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 // TODO(deadbeef): Keep RtpReceivers around even if track goes away in remote

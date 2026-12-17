@@ -13,10 +13,12 @@
 
 #include "api/audio_codecs/builtin_audio_decoder_factory.h"
 #include "api/audio_codecs/builtin_audio_encoder_factory.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "components/video_codec/RTCVideoDecoderFactoryH264.h"
 #import "components/video_codec/RTCVideoEncoderFactoryH264.h"
 #include "sdk/objc/native/api/video_decoder_factory.h"
 #include "sdk/objc/native/api/video_encoder_factory.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 #if defined(WEBRTC_IOS)
 #include "api/environment/environment.h"
@@ -33,6 +35,7 @@
   auto audioDecoderFactory = webrtc::CreateBuiltinAudioDecoderFactory();
   [builder setAudioDecoderFactory:audioDecoderFactory];
 
+#if !defined(STREAM_AUDIO_ONLY)
   auto videoEncoderFactory = webrtc::ObjCToNativeVideoEncoderFactory(
       [[RTC_OBJC_TYPE(RTCVideoEncoderFactoryH264) alloc] init]);
   [builder setVideoEncoderFactory:std::move(videoEncoderFactory)];
@@ -40,6 +43,7 @@
   auto videoDecoderFactory = webrtc::ObjCToNativeVideoDecoderFactory(
       [[RTC_OBJC_TYPE(RTCVideoDecoderFactoryH264) alloc] init]);
   [builder setVideoDecoderFactory:std::move(videoDecoderFactory)];
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 #if defined(WEBRTC_IOS)
   [builder setAudioDeviceModuleBuilder:^(const webrtc::Environment &env) {

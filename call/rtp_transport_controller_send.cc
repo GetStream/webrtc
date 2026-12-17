@@ -144,6 +144,9 @@ RtpVideoSenderInterface* RtpTransportControllerSend::CreateRtpVideoSender(
     std::unique_ptr<FecController> fec_controller,
     const RtpSenderFrameEncryptionConfig& frame_encryption_config,
     scoped_refptr<FrameTransformerInterface> frame_transformer) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   RTC_DCHECK_RUN_ON(worker_thread_);
   video_rtp_senders_.push_back(std::make_unique<RtpVideoSender>(
       env_, worker_thread_, suspended_ssrcs, states, rtp_config,
@@ -153,6 +156,7 @@ RtpVideoSenderInterface* RtpTransportControllerSend::CreateRtpVideoSender(
       this, std::move(fec_controller), frame_encryption_config.frame_encryptor,
       frame_encryption_config.crypto_options, std::move(frame_transformer)));
   return video_rtp_senders_.back().get();
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void RtpTransportControllerSend::DestroyRtpVideoSender(

@@ -177,6 +177,11 @@ scoped_refptr<RtpSenderProxyWithInternal<RtpSenderInternal>> CreateSender(
             std::move(send_codecs)));
   }
   RTC_DCHECK_EQ(media_type, MediaType::VIDEO);
+#if defined(STREAM_AUDIO_ONLY)
+  // PeerConnection refuses video tracks and transceivers, and video m=
+  // sections are rejected when they are parsed.
+  RTC_CHECK_NOTREACHED();
+#else
   return RtpSenderProxyWithInternal<RtpSenderInternal>::Create(
       context->signaling_thread(),
       VideoRtpSender::Create(
@@ -185,6 +190,7 @@ scoped_refptr<RtpSenderProxyWithInternal<RtpSenderInternal>> CreateSender(
           static_cast<VideoMediaSendChannelInterface*>(media_send_channel),
           init_send_encodings, simulcast_rejected, initial_simulcast_layers,
           std::move(stream_ids), std::move(send_codecs)));
+#endif
 }
 
 template <typename RtpReceiverT, typename ReceiveInterface>
@@ -218,10 +224,14 @@ scoped_refptr<RtpReceiverProxyWithInternal<RtpReceiverInternal>> CreateReceiver(
         std::move(enable_sframe_at_owner));
   }
   RTC_DCHECK_EQ(media_type, MediaType::VIDEO);
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   return CreateReceiverOfType<VideoRtpReceiver,
                               VideoMediaReceiveChannelInterface>(
       env, signaling_thread, worker_thread, receiver_id, receive_channel,
       std::move(enable_sframe_at_owner));
+#endif
 }
 
 std::pair<std::unique_ptr<MediaSendChannelInterface>,
@@ -253,6 +263,9 @@ CreateMediaContentChannels(
                 std::move(on_first_packet),
                 std::move(on_frame_delivered_callback))};
   }
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   RTC_DCHECK(video_factory);
   return {
       video_factory->CreateSendChannel(
@@ -263,6 +276,7 @@ CreateMediaContentChannels(
       video_factory->CreateReceiveChannel(
           env, call, media_config, crypto_options, std::move(on_first_packet),
           std::move(on_frame_delivered_callback))};
+#endif
 }
 
 std::vector<absl::AnyInvocable<void() &&>> DetachAndGetStopTasksForSenders(
