@@ -25,8 +25,10 @@ def _ReplaceDoubleQuote(line):
 
 
 _AUDIO_ONLY_MACRO = 'STREAM_AUDIO_ONLY'
-_RE_AUDIO_ONLY_IF = re.compile(r'\s*#\s*if\s+(!?)\s*defined\(%s\)' %
-                               _AUDIO_ONLY_MACRO)
+# The whole line: anything after the macro, apart from a comment, must raise.
+_RE_AUDIO_ONLY_IF = re.compile(
+    r'\s*#\s*if\s+(!?)\s*defined\(%s\)\s*(//.*|/\*.*\*/\s*)?$' %
+    _AUDIO_ONLY_MACRO)
 _RE_IF = re.compile(r'\s*#\s*if(def|ndef)?\b')
 _RE_ELSE = re.compile(r'\s*#\s*else\b')
 _RE_ENDIF = re.compile(r'\s*#\s*endif\b')

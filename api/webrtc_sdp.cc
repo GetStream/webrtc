@@ -197,6 +197,20 @@ const char kConnectionIpv6Addrtype[] = "IP6";
 const char kSdpMediaTypeVideo[] = "video";
 const char kSdpMediaTypeAudio[] = "audio";
 const char kSdpMediaTypeData[] = "application";
+
+// An audio-only build has no video engine, and without SCTP no data channels:
+// those m= sections are handled like any other unsupported media type, so they
+// are rejected in the answer.
+#if defined(STREAM_AUDIO_ONLY)
+constexpr bool kParseVideoSections = false;
+#else
+constexpr bool kParseVideoSections = true;
+#endif
+#if defined(STREAM_AUDIO_ONLY) && !defined(WEBRTC_HAVE_SCTP)
+constexpr bool kParseDataSections = false;
+#else
+constexpr bool kParseDataSections = true;
+#endif
 const char kMediaPortRejected[] = "0";
 // draft-ietf-mmusic-trickle-ice-01
 // When no candidates have been gathered, set the connection
@@ -3195,13 +3209,7 @@ bool ParseMediaDescription(
         !IsRtpProtocol(protocol)) {
       return ParseFailed(*mline, "Unsupported protocol for media type", error);
     }
-#if defined(STREAM_AUDIO_ONLY)
-    // There is no video engine: a video m= section is handled like any other
-    // unsupported media type below, so it is rejected in the answer.
-    if (false) {
-#else
-    if (media_type == kSdpMediaTypeVideo) {
-#endif
+    if (kParseVideoSections && media_type == kSdpMediaTypeVideo) {
       content = ParseContentDescription(
           message, MediaType::VIDEO, mline_index, protocol, payload_types, pos,
           &content_name, &bundle_only, &section_msid_signaling, &transport,
@@ -3211,13 +3219,8 @@ bool ParseMediaDescription(
           message, MediaType::AUDIO, mline_index, protocol, payload_types, pos,
           &content_name, &bundle_only, &section_msid_signaling, &transport,
           candidates, error);
-#if defined(STREAM_AUDIO_ONLY) && !defined(WEBRTC_HAVE_SCTP)
-      // Without SCTP a data channel section cannot be set up, and it would
-      // fail the whole description: reject it as an unsupported media type.
-    } else if (false) {
-#else
-    } else if (media_type == kSdpMediaTypeData && IsDtlsSctp(protocol)) {
-#endif
+    } else if (kParseDataSections && media_type == kSdpMediaTypeData &&
+               IsDtlsSctp(protocol)) {
       // The draft-03 format is:
       // m=application <port> DTLS/SCTP <sctp-port>...
       // use_sctpmap should be false.
