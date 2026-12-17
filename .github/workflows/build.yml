@@ -8,7 +8,7 @@
 name: Build
 
 run-name: >-
-  Build config:${{ inputs.config }}${{ inputs.ios == 'true' && ' iOS' || '' }}${{ inputs.macos == 'true' && (inputs.ios == 'true' && ', macOS' || ' macOS') || '' }}${{ inputs.android == 'true' && format('{0} Android{1}', (inputs.ios == 'true' || inputs.macos == 'true') && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows == 'true' && ((inputs.ios == 'true' || inputs.macos == 'true' || inputs.android == 'true') && ', Windows' || ' Windows') || '' }}
+  Build config:${{ inputs.config }}${{ inputs.ios == 'true' && ' iOS' || '' }}${{ inputs.macos == 'true' && (inputs.ios == 'true' && ', macOS' || ' macOS') || '' }}${{ inputs.android == 'true' && format('{0} Android{1}', (inputs.ios == 'true' || inputs.macos == 'true') && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows == 'true' && ((inputs.ios == 'true' || inputs.macos == 'true' || inputs.android == 'true') && ', Windows' || ' Windows') || '' }}${{ inputs.ios_audio_only == 'true' && ' +audio-only' || '' }}
 
 permissions:
   contents: read
@@ -37,6 +37,10 @@ on:
         description: Build Windows (fails clearly if the runner is not a WebRTC host)
         type: boolean
         default: false
+      ios_audio_only:
+        description: Build the iOS audio-only xcframework (WebRTCAudioOnly)
+        type: boolean
+        default: true
       config:
         description: GN configuration
         type: choice
@@ -61,5 +65,6 @@ jobs:
       macos: ${{ inputs.macos }}
       android: ${{ inputs.android }}
       windows: ${{ inputs.windows }}
+      ios_audio_only: ${{ inputs.ios_audio_only }}
       config: ${{ inputs.config }}
       android_arch: ${{ inputs.android_arch }}

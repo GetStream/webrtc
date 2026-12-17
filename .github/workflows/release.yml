@@ -6,7 +6,7 @@
 name: Release
 
 run-name: >-
-  Release config:${{ inputs.config }}${{ inputs.prerelease && ' Pre-Release' || '' }} ${{ inputs.version }}${{ inputs.ios && ' iOS' || '' }}${{ inputs.macos && (inputs.ios && ', macOS' || ' macOS') || '' }}${{ inputs.android && format('{0} Android{1}', (inputs.ios || inputs.macos) && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows && ((inputs.ios || inputs.macos || inputs.android) && ', Windows' || ' Windows') || '' }}
+  Release config:${{ inputs.config }}${{ inputs.prerelease && ' Pre-Release' || '' }} ${{ inputs.version }}${{ inputs.ios && ' iOS' || '' }}${{ inputs.macos && (inputs.ios && ', macOS' || ' macOS') || '' }}${{ inputs.android && format('{0} Android{1}', (inputs.ios || inputs.macos) && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows && ((inputs.ios || inputs.macos || inputs.android) && ', Windows' || ' Windows') || '' }}${{ inputs.ios_audio_only && ' +audio-only' || '' }}${{ !inputs.run_tests && ' (no tests)' || '' }}
 
 permissions:
   contents: write
@@ -46,6 +46,14 @@ on:
         description: Include Windows libs (fails clearly if the runner is not a WebRTC host)
         type: boolean
         default: false
+      ios_audio_only:
+        description: Include the iOS audio-only xcframework (WebRTCAudioOnly)
+        type: boolean
+        default: true
+      run_tests:
+        description: Run tests before publishing. Off publishes without test validation.
+        type: boolean
+        default: true
       config:
         description: GN configuration
         type: choice
@@ -79,6 +87,8 @@ jobs:
       macos: ${{ inputs.macos }}
       android: ${{ inputs.android }}
       windows: ${{ inputs.windows }}
+      ios_audio_only: ${{ inputs.ios_audio_only }}
+      run_tests: ${{ inputs.run_tests }}
       config: ${{ inputs.config }}
       android_arch: ${{ inputs.android_arch }}
       android_workflow_ref: ${{ inputs.android_workflow_ref }}
