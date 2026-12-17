@@ -5,9 +5,10 @@
 #   make rename apple|android
 #   make sbom ios|macos|android
 # GN overrides: CONFIG=debug GN_ARGS='key=value key2=value'
-# AUDIO_ONLY=1 builds the audio-only variant (build|package ios only) in out/audio-only.
-# package stages WebRTC.xcframework.zip and WebRTC.dSYMs.zip under out/audio-only/_package/ios;
-# rename-apple.sh --new WebRTCAudioOnly renames them.
+# AUDIO_ONLY=1 builds the audio-only variant (build|package, platforms in AUDIO_ONLY_PLATFORMS) in out/audio-only.
+# package stages WebRTC.xcframework.zip and WebRTC.dSYMs.zip under out/audio-only/_package/<platform>;
+# make combine PRODUCTS=<that dir> merges them and rename-apple.sh --new WebRTCAudioOnly renames the result.
+# Android packages libwebrtc-audio-only.aar (libwebrtc-repackaged-audio-only.aar) under PRODUCTS.
 #
 # Layout: Chromium-style webrtc/src (this git checkout). Run make bootstrap
 # once. Other verbs assume that layout.
@@ -52,6 +53,8 @@ endif
 DEPS_ROOT     ?= $(abspath $(REPO_ROOT)/..)
 AUDIO_ONLY    ?= 0
 audio_only     = $(filter 1,$(AUDIO_ONLY))
+# Platforms with an audio-only build, the only check of AUDIO_ONLY=1 (stream_build/AGENTS.md).
+AUDIO_ONLY_PLATFORMS := ios macos android
 OUT           ?= $(DEPS_ROOT)/out$(if $(audio_only),/audio-only)
 PRODUCTS      ?= $(DEPS_ROOT)/products
 # Outside the gclient root. See default_git_cache_path in scripts/common.sh.
@@ -156,7 +159,7 @@ help:
 	@echo "  SKIP_DEPS=1 skips gclient sync only; build/test/package still run"
 	@echo "  SKIP_LICENSES=1 skips license generation only; lipo/zip still run"
 	@echo "  SKIP_MACCATALYST=1 drops catalyst-arm64 catalyst-x64 from ios"
-	@echo "  AUDIO_ONLY=1 builds the audio-only iOS xcframework (WebRTCAudioOnly: iOS and Catalyst) in OUT/audio-only"
+	@echo "  AUDIO_ONLY=1 builds the audio-only variant for: $(AUDIO_ONLY_PLATFORMS) (Apple: WebRTCAudioOnly, Android: libwebrtc-audio-only.aar) in OUT/audio-only"
 	@echo "  Apple package commands create XCFramework ZIPs by default (ZIP=0 opts out)"
 	@echo
 	@echo "  make package ios"
@@ -175,6 +178,8 @@ help:
 	@echo "  make bootstrap CONFIRM=1"
 	@echo "  make build ios SKIP_MACCATALYST=1"
 	@echo "  make package ios AUDIO_ONLY=1"
+	@echo "  make package android AUDIO_ONLY=1"
+	@echo "  make package macos AUDIO_ONLY=1"
 	@echo
 	@echo "Also: deps runhooks check clean print-gn-args TARGET=slice"
 	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED SBOM ANDROID_NAMESPACE SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST AUDIO_ONLY CONFIRM"
@@ -248,7 +253,7 @@ announce:
 	 products="$(PRODUCTS)"; \
 	 case "$(PLATFORM)" in \
 	   ios) products="$(package_root)/ios" ;; \
-	   macos) products="$(PRODUCTS)/macos" ;; \
+	   macos) products="$(package_root)/macos" ;; \
 	 esac; \
 	 echo "    products:   $$products"; \
 	 echo "    jobs:       $(JOBS)"; \
@@ -300,11 +305,17 @@ announce:
 
 build test package:
 	@test -n "$(PLATFORM)" || { echo "usage: make $@ ios|android|macos|windows"; exit 1; }
-	@if [[ "$(AUDIO_ONLY)" == 1 && ( "$(PLATFORM)" != ios || "$@" == test ) ]]; then \
-	   echo "AUDIO_ONLY=1 supports only: make build|package ios"; exit 1; \
+	@if [[ "$(AUDIO_ONLY)" == 1 && -z "$(filter $(PLATFORM),$(AUDIO_ONLY_PLATFORMS))" ]]; then \
+	   echo "AUDIO_ONLY=1 is not available for $(PLATFORM) yet."; exit 1; \
+	 fi
+	@if [[ "$(AUDIO_ONLY)" == 1 && "$@" == test ]]; then \
+	   echo "AUDIO_ONLY=1 has no tests: make test does not support it."; exit 1; \
 	 fi
 	@if [[ "$(AUDIO_ONLY)" == 1 ]] && ! grep -q stream_audio_only "$(WEBRTC_SRC)/webrtc.gni" 2>/dev/null; then \
 	   echo "AUDIO_ONLY=1 needs the stream_audio_only GN argument. This checkout (webrtc_ref) lacks the audio-only build (PR #159)."; exit 1; \
+	 fi
+	@if [[ "$(AUDIO_ONLY)" == 1 && "$(PLATFORM)" == macos ]] && ! grep -q stream_audio_only_objc_headers "$(WEBRTC_SRC)/sdk/BUILD.gn" 2>/dev/null; then \
+	   echo "AUDIO_ONLY=1 on macos needs the macOS audio-only build. This checkout (webrtc_ref) lacks it."; exit 1; \
 	 fi
 	@set -euo pipefail; \
 	if [[ "$(PLATFORM)" == android && "$$(uname -s)" != Linux && "$(STREAM_ANDROID_IN_DOCKER)" != 1 ]]; then \
@@ -409,7 +420,7 @@ package-macos: require-darwin require-src
 	@$(SCRIPTS)/package-apple.sh \
 		--src "$(WEBRTC_SRC)" \
 		--out "$(OUT)" \
-		--products "$(PRODUCTS)/macos" \
+		--products "$(package_root)/macos" \
 		--slices "$(MACOS_SLICES)" \
 		$(if $(filter 1,$(ZIP)),--zip,)
 
@@ -419,7 +430,7 @@ package-android: require-linux require-src
 		--out "$(OUT)" \
 		--products "$(PRODUCTS)" \
 		--slices "$(android_slices)" \
-		--namespace "$(ANDROID_NAMESPACE)"
+		--namespace "$(ANDROID_NAMESPACE)" $(if $(audio_only),--audio-only)
 
 package-windows: require-windows require-src
 	@$(SCRIPTS)/package-windows.sh \

@@ -3,8 +3,8 @@ description: >
   Pull the build cache for this platform, configuration, and kind.
   production is webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform> and only accepts configuration
-  debug. audio-only is webrtc-build-cache-release-ios-audio-only
-  (release, ios). A missing tag leaves those paths absent. The caller needs
+  debug. audio-only is webrtc-build-cache-release-<platform>-audio-only
+  (release). A missing tag leaves those paths absent. The caller needs
   contents: read and packages: read.
 
 inputs:

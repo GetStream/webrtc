@@ -8,7 +8,7 @@
 name: Build
 
 run-name: >-
-  Build config:${{ inputs.config }}${{ inputs.ios == 'true' && ' iOS' || '' }}${{ inputs.macos == 'true' && (inputs.ios == 'true' && ', macOS' || ' macOS') || '' }}${{ inputs.android == 'true' && format('{0} Android{1}', (inputs.ios == 'true' || inputs.macos == 'true') && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows == 'true' && ((inputs.ios == 'true' || inputs.macos == 'true' || inputs.android == 'true') && ', Windows' || ' Windows') || '' }}${{ inputs.audio_only == 'true' && ' +audio-only' || '' }}
+  Build config:${{ inputs.config }}${{ inputs.ios == 'true' && ' iOS' || '' }}${{ inputs.macos == 'true' && (inputs.ios == 'true' && ', macOS' || ' macOS') || '' }}${{ inputs.android == 'true' && format('{0} Android{1}', (inputs.ios == 'true' || inputs.macos == 'true') && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows == 'true' && ((inputs.ios == 'true' || inputs.macos == 'true' || inputs.android == 'true') && ', Windows' || ' Windows') || '' }}${{ format(' ({0})', inputs.variant) }}
 
 permissions:
   contents: read
@@ -37,10 +37,14 @@ on:
         description: Build Windows (fails clearly if the runner is not a WebRTC host)
         type: boolean
         default: false
-      audio_only:
-        description: "Include the Apple audio-only xcframework (WebRTCAudioOnly: iOS and Catalyst)"
-        type: boolean
-        default: true
+      variant:
+        description: "Which products to build for the selected platforms. video and audio: the WebRTC products (WebRTC.xcframework, AAR, Windows libs). audio only: the audio-only products (WebRTCAudioOnly for iOS, Catalyst and macOS; the audio-only AAR for Android). all: both."
+        type: choice
+        options:
+          - all
+          - audio only
+          - video and audio
+        default: all
       config:
         description: GN configuration
         type: choice
@@ -65,6 +69,6 @@ jobs:
       macos: ${{ inputs.macos }}
       android: ${{ inputs.android }}
       windows: ${{ inputs.windows }}
-      audio_only: ${{ inputs.audio_only }}
+      variant: ${{ inputs.variant }}
       config: ${{ inputs.config }}
       android_arch: ${{ inputs.android_arch }}

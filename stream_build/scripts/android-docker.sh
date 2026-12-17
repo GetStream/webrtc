@@ -274,12 +274,17 @@ main() {
     *android*) ;;
     *) target_os="android,unix" ;;
   esac
+  # The Makefile's OUT default (out/audio-only) does not survive the hop: OUT is set here.
+  local audio_out=""
+  if [[ "${AUDIO_ONLY:-0}" == 1 ]]; then
+    audio_out="/audio-only"
+  fi
 
   local -a exec_cmd=(docker exec
     --user "${uid}:${gid}"
     -e "DEPS_ROOT=${state}"
     -e "WEBRTC_SRC=${container_src}"
-    -e "OUT=${container_out}"
+    -e "OUT=${container_out}${audio_out}"
     -e "PRODUCTS=${container_products}"
     -e "GIT_CACHE_PATH=${git_cache}"
     -e "HOST_CHECKOUT=${host_src}"
@@ -299,6 +304,7 @@ main() {
     -e "ADB_SERVER=${adb_server}"
     -e "ARCHS=${ARCHS:-}"
     -e "ANDROID_NAMESPACE=${ANDROID_NAMESPACE:-org.webrtc}"
+    -e "AUDIO_ONLY=${AUDIO_ONLY:-0}"
     -e "GN_ARGS=${GN_ARGS:-}"
     -e "EXTRA_GN_ARGS=${EXTRA_GN_ARGS:-}"
     -e "WEBRTC_REPO=${WEBRTC_REPO:-}"

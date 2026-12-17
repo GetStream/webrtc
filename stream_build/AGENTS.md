@@ -61,28 +61,88 @@ the workflows do not call it.
 
 ## Audio-only Apple build
 
-`make build|package ios AUDIO_ONLY=1` builds the audio-only framework
-(`stream_audio_only`; GN overlay `gn/audio-only.args`) with the regular iOS
-slices: device, simulator and Catalyst (`SKIP_MACCATALYST=1` drops Catalyst).
-macOS is not part of it yet: `mac_framework_objc` ignores `stream_audio_only`,
-so `AUDIO_ONLY=1` refuses `macos`. It builds in `$(OUT)/audio-only` and has no
-tests. It fails early when `$(WEBRTC_SRC)/webrtc.gni` has no `stream_audio_only`
-(a webrtc_ref from before PR #159). The overlay turns on ThinLTO, which needs
-lld. The Catalyst slices link with ld64 (`use_lld=false` in `gn/slices.tsv`), so
-the Makefile (`audio_catalyst_args`) adds `use_thin_lto=false` for them, for
-`AUDIO_ONLY=1` only. The regular `args.gn` is unchanged.
+`make build|package <platform> AUDIO_ONLY=1` (`ios`, `macos`) builds the audio-only framework
+(`stream_audio_only`; GN overlay `gn/audio-only.args`) with the regular slices:
+device, simulator and Catalyst for `ios` (`SKIP_MACCATALYST=1` drops Catalyst),
+arm64 and x64 for `macos`. It builds in `$(OUT)/audio-only` and has no tests.
+It fails early when `$(WEBRTC_SRC)/webrtc.gni` has no `stream_audio_only` (a
+webrtc_ref from before PR #159). The overlay turns on ThinLTO, which needs lld.
+The Catalyst slices link with ld64 (`use_lld=false` in `gn/slices.tsv`), so the
+Makefile (`audio_catalyst_args`) adds `use_thin_lto=false` for them, for
+`AUDIO_ONLY=1` only. The regular `args.gn` is unchanged. The macOS framework
+(`mac_framework_objc`) honors `stream_audio_only` like the iOS one; the Makefile
+fails early when `$(WEBRTC_SRC)/sdk/BUILD.gn` has no
+`stream_audio_only_objc_headers` (a webrtc_ref without the macOS audio-only
+build), and Update WebRTC Build Cache skips the macOS variant for such a ref.
 
 GN fixes the framework name to `WebRTC`, so `package` leaves the products under
-their regular names in `$(OUT)/audio-only/_package/ios` (never under
+their regular names in `$(OUT)/audio-only/_package/<platform>` (never under
 `$(PRODUCTS)`, so a plain `make combine` cannot see them). The `package` CI job
-renames them with `rename-apple.sh --new WebRTCAudioOnly` (the xcframework and
-the dSYMs) and zips `WebRTCAudioOnly.xcframework.zip` and
-`WebRTCAudioOnly.dSYMs.zip`. The CI job `build_ios_audio_only` always uses
-`CONFIG=release`. It pulls the build cache
-`webrtc-build-cache-release-ios-audio-only` (members `out/audio-only/<slice>`),
-which only Update WebRTC Build Cache pushes, so a release never waits on an
-upload. Release attaches both ZIPs and
+combines the platforms with `make combine`, then renames the result with
+`rename-apple.sh --new WebRTCAudioOnly` (the xcframework and the dSYMs) and zips
+`WebRTCAudioOnly.xcframework.zip` and `WebRTCAudioOnly.dSYMs.zip`. The CI jobs
+`build_ios_audio_only` and `build_macos_audio_only` always use `CONFIG=release`.
+They pull the build cache `webrtc-build-cache-release-<platform>-audio-only`
+(members `out/audio-only/<slice>`), which only Update WebRTC Build Cache pushes,
+so a release never waits on an upload. Release attaches both ZIPs and
 `webrtc-apple-audio-only.cdx.json`.
+
+## Audio-only Android build
+
+`make build|package android AUDIO_ONLY=1` applies the same overlay to the
+Android slices in `$(OUT)/audio-only` and packages `libwebrtc-audio-only.aar`
+(`libwebrtc-repackaged-audio-only.aar` with `io.getstream.webrtc`) under
+`$(PRODUCTS)`, next to the regular AAR. `sdk/android` swaps the software video
+codec JNI targets for stubs under `stream_audio_only`, so the Java API and
+`verify-android-natives.sh` stay unchanged. No tests and no SBOM. In CI the job
+`build_android_audio_only` (`CONFIG=release`, both namespaces, artifacts
+`audio-only-products-android` and `audio-only-products-android-repackaged`)
+pulls the build cache `webrtc-build-cache-release-android-audio-only` (members
+`out/audio-only/android-*`; only Update WebRTC Build Cache pushes it), and
+Release attaches `libwebrtc-audio-only.aar`.
+
+## CI inputs
+
+The CI inputs are a cross product. The platforms `ios` (with Catalyst), `macos`,
+`android` and `windows` combine with the `variant` choice: `video and audio`
+(`WebRTC.xcframework`, AAR, Windows libs), `audio only` (the audio-only products
+of the platforms that have them) or `all` (both, the default). The plan job
+turns the variant into the outputs `build_video_and_audio` and
+`build_audio_only`, which every job reads. Every selected platform gets a job
+for every product the variant selects, and Windows, the only platform without an
+audio-only build, still gets its `build_windows_audio_only` job, which runs
+`make build windows AUDIO_ONLY=1` and fails at the Makefile guard
+(`AUDIO_ONLY_PLATFORMS`, the only check). That job is in the `package` job's
+`needs`, so a failure blocks packaging, the release and the downstream triggers.
+`validate_inputs` only checks the variant, that a platform is selected, and that
+tests have a video build. Tests need `video and audio` or `all`. A release
+copies a product group the variant did not select from an earlier release (the
+`fill` step), never one that a selected pair failed to build. The jobs are
+`build_<platform>` and `test_<platform>` for `build_video_and_audio`, and
+`build_<platform>_audio_only` for `build_audio_only`. Update WebRTC Build Cache
+builds the audio-only variant for every platform it covers (ios, macos,
+android); a ref without the audio-only build fails at the Makefile.
+
+### Adding audio-only for Windows
+
+Windows is the only platform without an audio-only build. Adding it touches:
+
+1. The Makefile guard: add `windows` to `AUDIO_ONLY_PLATFORMS`, after the GN
+   work (`stream_audio_only` for the Windows target).
+2. The `build_windows_audio_only` job in `_make.yml`: package and upload
+   `audio-only-products-windows` (model it on `build_android_audio_only`) and
+   pull the audio-only build cache.
+3. Packaging in the `package` job and the release asset that carries the Windows
+   libs.
+4. The release group in the `fill` step's `groups`, and a `trigger_*` output of
+   `fill` if another repository should release the new file.
+5. `webrtc-cache.sh`: a `windows` case under `audio-only)` in
+   `build-members-for` (the image
+   `webrtc-build-cache-release-windows-audio-only` follows from it).
+6. The cache producer: a Windows entry in `platforms` in
+   `update-webrtc-build-cache.yml`.
+7. The `variant` descriptions in `build.yml`, `package.yml` and `release.yml`.
+8. The assertions in `check.sh` (the Windows guard and job checks).
 
 A release that builds only some products copies the others from the latest
 non-draft, non-pre-release release of the same major.minor (the `github_release`
@@ -107,7 +167,7 @@ version, so they survive promote-release.
 
 - `Makefile` — verb + platform dispatch
 - `gn/common.args` — Stream policy GN args
-- `gn/audio-only.args` — overlay for `AUDIO_ONLY=1`
+- `gn/audio-only.args` — overlay for `AUDIO_ONLY=1` (iOS, macOS and Android)
 - `gn/slices.tsv` — slice → ninja target + GN overlay
 - `scripts/bootstrap.sh` — wrap this checkout as Chromium `webrtc/src`
 - `webrtc.mk` — catch-all parent `webrtc/Makefile` template (copied if missing)

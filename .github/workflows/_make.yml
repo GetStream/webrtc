@@ -18,14 +18,20 @@
 # HIT the same per-platform key (out/ios_tests, out/webrtc_tests,
 # src/out/android_tests vs slice dirs).
 #
-# audio_only adds the audio-only Apple xcframework (WebRTCAudioOnly: iOS and
-# Catalyst; make ... ios AUDIO_ONLY=1). It builds in
-# out/audio-only with its own build cache (pulled, never pushed here; Update
-# WebRTC Build Cache pushes it) and no tests. package renames the result and
-# ships it as the final-apple-audio-only files next to the regular ones. A release that
-# builds only some products copies the rest from the latest release of the
-# same major.minor. run_tests=false lets a release publish without the test
-# jobs.
+# Platform inputs (ios with Catalyst, macos, android, windows) combine with
+# variant (all, audio only, or video and audio) as a cross product. video and
+# audio builds the WebRTC products of the selected platforms, audio only the
+# audio-only products: the Apple xcframework (WebRTCAudioOnly: iOS, Catalyst,
+# macOS; make ... ios|macos AUDIO_ONLY=1) and libwebrtc-audio-only.aar
+# (Android; make ... android AUDIO_ONLY=1). A platform without an audio-only build
+# (Windows) fails at the Makefile guard. Audio-only builds in out/audio-only
+# with its own build cache (pulled, never pushed here; Update WebRTC Build
+# Cache pushes it) and no tests. package combines the Apple platforms like the
+# WebRTC xcframework, renames the result and ships it as the final-apple-audio-only
+# files next to the video and audio ones; Release attaches the Android
+# audio-only AAR next to libwebrtc.aar. A release that builds only some
+# products copies the rest from the latest release of the same major.minor.
+# run_tests=false lets a release publish without the test jobs.
 
 name: WebRTC make
 
@@ -51,11 +57,11 @@ on:
       windows:
         required: true
         type: boolean
-      audio_only:
-        description: "Include the Apple audio-only xcframework (WebRTCAudioOnly: iOS and Catalyst)"
+      variant:
+        description: "Which products to build for the selected platforms: all, audio only, or video and audio"
         required: false
-        type: boolean
-        default: false
+        type: string
+        default: all
       run_tests:
         description: Release runs the test jobs and requires them to pass. false publishes without test validation.
         required: false
@@ -96,10 +102,10 @@ jobs:
     name: Validate inputs
     runs-on: { group: github-public-amd64 }
     steps:
-      - name: Ensure at least one platform is selected
+      - name: Validate platforms and variant
         env:
+          VARIANT: ${{ inputs.variant }}
           BUILD_IOS: ${{ inputs.ios }}
-          BUILD_AUDIO_ONLY: ${{ inputs.audio_only }}
           BUILD_MACOS: ${{ inputs.macos }}
           BUILD_ANDROID: ${{ inputs.android }}
           BUILD_WINDOWS: ${{ inputs.windows }}
@@ -114,16 +120,21 @@ jobs:
               exit 1
               ;;
           esac
-          if [[ "${BUILD_IOS}" != "true" && "${BUILD_AUDIO_ONLY}" != "true" &&
-                "${BUILD_MACOS}" != "true" && "${BUILD_ANDROID}" != "true" &&
-                "${BUILD_WINDOWS}" != "true" ]]; then
-            echo "Select at least one platform."
+          case "${VARIANT}" in
+            "all"|"video and audio") BUILD_VIDEO_AND_AUDIO=true ;;
+            "audio only") BUILD_VIDEO_AND_AUDIO=false ;;
+            *)
+              echo "::error::variant must be 'all', 'audio only', or 'video and audio' (got '${VARIANT}')."
+              exit 1
+              ;;
+          esac
+          if [[ "${BUILD_IOS}" != "true" && "${BUILD_MACOS}" != "true" &&
+                "${BUILD_ANDROID}" != "true" && "${BUILD_WINDOWS}" != "true" ]]; then
+            echo "::error::Select at least one platform."
             exit 1
           fi
-          if [[ "${MODE}" == "test" && "${BUILD_IOS}" != "true" &&
-                "${BUILD_MACOS}" != "true" && "${BUILD_ANDROID}" != "true" &&
-                "${BUILD_WINDOWS}" != "true" ]]; then
-            echo "The audio-only build has no tests. Select another platform to test."
+          if [[ "${MODE}" == "test" && "${BUILD_VIDEO_AND_AUDIO}" != "true" ]]; then
+            echo "::error::Tests run the video and audio build only (audio only has no tests). Choose \"video and audio\" or \"all\"."
             exit 1
           fi
           if [[ "${MODE}" == "release" && -z "${{ inputs.version }}" ]]; then
@@ -155,6 +166,9 @@ jobs:
     outputs:
       config: ${{ inputs.config }}
       mode: ${{ inputs.mode }}
+      # The variant as two flags, validated by validate_inputs. The jobs below use these.
+      build_video_and_audio: ${{ inputs.variant == 'video and audio' || inputs.variant == 'all' }}
+      build_audio_only: ${{ inputs.variant == 'audio only' || inputs.variant == 'all' }}
       run_ios: ${{ steps.plan.outputs.run_ios }}
       run_macos: ${{ steps.plan.outputs.run_macos }}
       run_android: ${{ steps.plan.outputs.run_android }}
@@ -180,7 +194,7 @@ jobs:
   build_ios:
     name: Build iOS
     needs: [plan]
-    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.ios }}
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.ios && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 360
     steps:
@@ -267,7 +281,7 @@ jobs:
   build_ios_audio_only:
     name: Build iOS audio-only
     needs: [plan]
-    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.audio_only }}
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.ios && needs.plan.outputs.build_audio_only == 'true' }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 360
     steps:
@@ -306,8 +320,14 @@ jobs:
           CONFIG: release
           AUDIO_ONLY: "1"
           SKIP_DEPS: "1"
-        run: make package ios
-      # Unrenamed: the package job renames.
+        run: |
+          set -euo pipefail
+          make package ios
+          # if-no-files-found only fails when every path is missing.
+          for file in WebRTC.xcframework.zip WebRTC.dSYMs.zip; do
+            test -f "${DEPS_ROOT}/out/audio-only/_package/ios/${file}"
+          done
+      # Unrenamed: the package job combines the platforms, then renames.
       - name: Upload audio-only-products-ios
         if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -344,7 +364,7 @@ jobs:
   build_macos:
     name: Build macOS
     needs: [plan]
-    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.macos }}
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.macos && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 360
     steps:
@@ -426,10 +446,93 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  build_macos_audio_only:
+    name: Build macOS audio-only
+    needs: [plan]
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.macos && needs.plan.outputs.build_audio_only == 'true' }}
+    runs-on: { group: scaleway-macos }
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          ref: ${{ inputs.webrtc_ref }}
+      - uses: ./src/.github/actions/restore-tree
+        with:
+          webrtc_ref: ${{ inputs.webrtc_ref }}
+          target_os: mac
+          cache_key: build-macos
+      # Update WebRTC Build Cache publishes this image. Release never pushes it,
+      # so it cannot wait on an upload. A failed pull means a cold build.
+      - name: Pull audio-only build cache
+        continue-on-error: true
+        uses: ./src/.github/actions/pull-build-cache
+        with:
+          platform: macos
+          configuration: release
+          kind: audio-only
+      # Always release: the audio-only arguments use ThinLTO, which needs is_debug=false.
+      - name: Build macOS audio-only
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+        run: make build macos
+      - name: Package macOS audio-only
+        if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+        run: |
+          set -euo pipefail
+          make package macos
+          # if-no-files-found only fails when every path is missing.
+          for file in WebRTC.xcframework.zip WebRTC.dSYMs.zip; do
+            test -f "${DEPS_ROOT}/out/audio-only/_package/macos/${file}"
+          done
+      # Unrenamed: the package job combines the platforms, then renames.
+      - name: Upload audio-only-products-macos
+        if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audio-only-products-macos
+          path: |
+            out/audio-only/_package/macos/WebRTC.xcframework.zip
+            out/audio-only/_package/macos/WebRTC.dSYMs.zip
+          if-no-files-found: error
+          retention-days: 7
+      # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
+      - name: Write macOS audio-only SBOM
+        id: sbom
+        if: ${{ inputs.mode == 'package' || inputs.mode == 'release' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          AUDIO_ONLY: "1"
+          SBOM: ${{ github.workspace }}/sbom/macos-audio-only.cdx.json
+        run: make sbom macos
+      - name: Upload macOS audio-only SBOM
+        if: ${{ steps.sbom.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-part-macos-audio-only
+          path: sbom/macos-audio-only.cdx.json
+          if-no-files-found: ignore
+          retention-days: 7
+
   build_android:
     name: Build Android
     needs: [plan]
-    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.android }}
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: { group: github-public-amd64-4core }
     timeout-minutes: 360
     strategy:
@@ -524,10 +627,85 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  build_android_audio_only:
+    name: Build Android audio-only
+    needs: [plan]
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.android && needs.plan.outputs.build_audio_only == 'true' }}
+    runs-on: { group: github-public-amd64-4core }
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        android_namespace:
+          - org.webrtc
+          - io.getstream.webrtc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          ref: ${{ inputs.webrtc_ref }}
+      - uses: ./src/.github/actions/restore-tree
+        with:
+          webrtc_ref: ${{ inputs.webrtc_ref }}
+          target_os: ${{ needs.plan.outputs.android_target_os }}
+          cache_key: build-android
+          install_android_packages: "true"
+      # Update WebRTC Build Cache publishes this image. Release never pushes it,
+      # so it cannot wait on an upload. A failed pull means a cold build.
+      - name: Pull audio-only build cache
+        continue-on-error: true
+        uses: ./src/.github/actions/pull-build-cache
+        with:
+          platform: android
+          configuration: release
+          kind: audio-only
+      # Always release: the audio-only arguments use ThinLTO, which needs is_debug=false.
+      - name: Build Android audio-only
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          PRODUCTS: ${{ github.workspace }}/products
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+          ANDROID_ARCH: ${{ inputs.android_arch }}
+          ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ -n "${ANDROID_ARCH}" ]]; then
+            extra+=(ARCHS="${ANDROID_ARCH}")
+          fi
+          make build android "${extra[@]}"
+      - name: Package Android audio-only
+        working-directory: src/stream_build
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          PRODUCTS: ${{ github.workspace }}/products
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+          ANDROID_ARCH: ${{ inputs.android_arch }}
+          ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ -n "${ANDROID_ARCH}" ]]; then
+            extra+=(ARCHS="${ANDROID_ARCH}")
+          fi
+          make package android "${extra[@]}"
+      - name: Upload Android audio-only AAR
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.android_namespace == 'io.getstream.webrtc' && 'audio-only-products-android-repackaged' || 'audio-only-products-android' }}
+          path: products
+          if-no-files-found: error
+          retention-days: 7
+
   test_ios:
     name: Test iOS
     needs: [plan]
-    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.ios }}
+    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.ios && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 180
     steps:
@@ -556,7 +734,7 @@ jobs:
   test_macos:
     name: Test macOS
     needs: [plan]
-    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.macos }}
+    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.macos && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 180
     steps:
@@ -585,7 +763,7 @@ jobs:
   test_android:
     name: Test Android
     needs: [plan]
-    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.android }}
+    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: { group: github-public-amd64-4core }
     timeout-minutes: 360
     steps:
@@ -615,7 +793,7 @@ jobs:
   test_windows:
     name: Test Windows
     needs: [plan]
-    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.windows }}
+    if: ${{ (inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.windows && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
@@ -656,10 +834,10 @@ jobs:
       - name: Require tests before publish
         env:
           RUN_TESTS: ${{ inputs.run_tests }}
-          WANT_IOS: ${{ inputs.ios }}
-          WANT_MACOS: ${{ inputs.macos }}
-          WANT_ANDROID: ${{ inputs.android }}
-          WANT_WINDOWS: ${{ inputs.windows }}
+          WANT_IOS: ${{ inputs.ios && needs.plan.outputs.build_video_and_audio == 'true' }}
+          WANT_MACOS: ${{ inputs.macos && needs.plan.outputs.build_video_and_audio == 'true' }}
+          WANT_ANDROID: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
+          WANT_WINDOWS: ${{ inputs.windows && needs.plan.outputs.build_video_and_audio == 'true' }}
           IOS_RESULT: ${{ needs.test_ios.result }}
           MACOS_RESULT: ${{ needs.test_macos.result }}
           ANDROID_RESULT: ${{ needs.test_android.result }}
@@ -696,7 +874,7 @@ jobs:
   build_windows:
     name: Build Windows
     needs: [plan]
-    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.windows }}
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.windows && needs.plan.outputs.build_video_and_audio == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
@@ -748,11 +926,48 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build_windows_audio_only:
+    name: Build Windows audio-only
+    needs: [plan]
+    if: ${{ (inputs.mode == 'build' || inputs.mode == 'package' || inputs.mode == 'release') && inputs.windows && needs.plan.outputs.build_audio_only == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          ref: ${{ inputs.webrtc_ref }}
+      - name: Check Windows WebRTC host
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          command -v make >/dev/null || missing+=("GNU make")
+          command -v python3 >/dev/null || missing+=("python3")
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Windows WebRTC host is not ready on windows-latest (missing: ${missing[*]}). This job is wired for make build windows, but the runner image cannot run it yet."
+            exit 1
+          fi
+      - uses: ./src/.github/actions/restore-tree
+        with:
+          webrtc_ref: ${{ inputs.webrtc_ref }}
+          target_os: ${{ needs.plan.outputs.windows_target_os }}
+          cache_key: webrtc-cache
+      - name: Build Windows audio-only
+        working-directory: src/stream_build
+        shell: bash
+        env:
+          DEPS_ROOT: ${{ github.workspace }}
+          CONFIG: release
+          AUDIO_ONLY: "1"
+          SKIP_DEPS: "1"
+        run: make build windows
+
   package:
     name: Package
-    needs: [plan, build_ios, build_ios_audio_only, build_macos, build_android, build_windows]
-    if: ${{ always() && !cancelled() && (inputs.mode == 'package' || inputs.mode == 'release') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.build_ios.result == 'success' || needs.build_ios_audio_only.result == 'success' || needs.build_macos.result == 'success' || needs.build_android.result == 'success' || needs.build_windows.result == 'success') }}
-    runs-on: ${{ (inputs.ios || inputs.macos || inputs.audio_only) && fromJSON('{"group":"scaleway-macos"}') || fromJSON('{"group":"github-public-amd64-4core"}') }}
+    needs: [plan, build_ios, build_ios_audio_only, build_macos, build_macos_audio_only, build_android, build_android_audio_only, build_windows, build_windows_audio_only]
+    if: ${{ always() && !cancelled() && (inputs.mode == 'package' || inputs.mode == 'release') && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ${{ (inputs.ios || inputs.macos) && fromJSON('{"group":"scaleway-macos"}') || fromJSON('{"group":"github-public-amd64-4core"}') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -766,13 +981,14 @@ jobs:
         run: make bootstrap
 
       - name: Download product artifacts
+        if: ${{ needs.plan.outputs.build_video_and_audio == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: products-*
           path: combine-in
 
       - name: Extract Apple xcframeworks
-        if: ${{ inputs.ios || inputs.macos }}
+        if: ${{ needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
         env:
           INCLUDE_IOS: ${{ inputs.ios }}
           INCLUDE_MACOS: ${{ inputs.macos }}
@@ -787,15 +1003,33 @@ jobs:
           done
 
       - name: Combine Apple xcframeworks
-        if: ${{ inputs.ios || inputs.macos }}
+        if: ${{ needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
         working-directory: src/stream_build
         env:
           PRODUCTS: ${{ github.workspace }}/combine-in
           SKIP_LICENSES: "1"
         run: make combine
 
+      # Checks that the slices of the selected platforms survived combine; a release must not ship an xcframework that lacks one.
+      - name: Check Apple xcframework slices
+        if: ${{ needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
+        env:
+          INCLUDE_IOS: ${{ inputs.ios }}
+          INCLUDE_MACOS: ${{ inputs.macos }}
+        run: |
+          set -euo pipefail
+          expected=()
+          if [[ "$INCLUDE_IOS" == true ]]; then
+            expected+=(ios-arm64 ios-arm64_x86_64-simulator ios-arm64_x86_64-maccatalyst)
+          fi
+          if [[ "$INCLUDE_MACOS" == true ]]; then
+            expected+=(macos-arm64_x86_64)
+          fi
+          src/stream_build/scripts/check-xcframework-slices.sh \
+            "${GITHUB_WORKSPACE}/combine-in/WebRTC.xcframework" "${expected[@]}"
+
       - name: Attach LICENSE.md and zip Apple artifact
-        if: ${{ inputs.ios || inputs.macos }}
+        if: ${{ needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
         run: |
           set -euo pipefail
           dest="${GITHUB_WORKSPACE}/combine-in/WebRTC.xcframework"
@@ -811,7 +1045,7 @@ jobs:
             "${GITHUB_WORKSPACE}/WebRTC.xcframework.zip"
 
       - name: Combine Apple dSYMs
-        if: ${{ inputs.config == 'release' && (inputs.ios || inputs.macos) }}
+        if: ${{ inputs.config == 'release' && needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
         env:
           INCLUDE_IOS: ${{ inputs.ios }}
           INCLUDE_MACOS: ${{ inputs.macos }}
@@ -830,7 +1064,7 @@ jobs:
             "$symbols/WebRTC.dSYMs" "${GITHUB_WORKSPACE}/WebRTC.dSYMs.zip"
 
       - name: Pass through Android AAR
-        if: ${{ inputs.android }}
+        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
         run: |
           set -euo pipefail
           src="$(find "${GITHUB_WORKSPACE}/combine-in" -name libwebrtc.aar -type f)"
@@ -846,40 +1080,108 @@ jobs:
             cp "${license}" "${GITHUB_WORKSPACE}/final-android/LICENSE.md"
           fi
 
+      # The release file is the org.webrtc AAR, as for libwebrtc.aar.
+      - name: Download Android audio-only AAR
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && inputs.android }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audio-only-products-android
+          path: audio-only-android-in
+
+      - name: Pass through Android audio-only AAR
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && inputs.android }}
+        run: |
+          set -euo pipefail
+          src="${GITHUB_WORKSPACE}/audio-only-android-in/libwebrtc-audio-only.aar"
+          test -f "${src}"
+          mkdir -p "${GITHUB_WORKSPACE}/final-android"
+          cp "${src}" "${GITHUB_WORKSPACE}/final-android/libwebrtc-audio-only.aar"
+
       - name: Pass through Windows products
-        if: ${{ inputs.windows }}
+        if: ${{ inputs.windows && needs.plan.outputs.build_video_and_audio == 'true' }}
         run: |
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/windows-libs"
           cp -R "${GITHUB_WORKSPACE}/combine-in/products-windows/." "${GITHUB_WORKSPACE}/windows-libs/"
 
+      # Audio-only products have their own download directory: make combine
+      # takes every <dir>/*/WebRTC.xcframework, and the video and audio combine must
+      # not see these.
       - name: Download audio-only product artifacts
-        if: ${{ inputs.audio_only }}
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos) }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: audio-only-products-ios
-          path: audio-only-in
+          pattern: audio-only-products-*
+          path: combine-in-audio-only
 
-      - name: Rename and zip audio-only products
-        if: ${{ inputs.audio_only }}
+      - name: Combine audio-only xcframeworks
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos) }}
+        working-directory: src/stream_build
+        env:
+          PRODUCTS: ${{ github.workspace }}/combine-in-audio-only
+          SKIP_LICENSES: "1"
         run: |
           set -euo pipefail
-          root="${GITHUB_WORKSPACE}/audio-only-in"
-          for archive in "${root}"/*.zip; do
-            ditto -x -k "${archive}" "${root}"
+          for platform_zip in "${PRODUCTS}"/*/WebRTC.xcframework.zip; do
+            ditto -x -k "${platform_zip}" "$(dirname "${platform_zip}")"
+          done
+          make combine
+
+      - name: Check audio-only xcframework slices
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos) }}
+        env:
+          INCLUDE_IOS: ${{ inputs.ios }}
+          INCLUDE_MACOS: ${{ inputs.macos }}
+        run: |
+          set -euo pipefail
+          expected=()
+          if [[ "$INCLUDE_IOS" == true ]]; then
+            expected+=(ios-arm64 ios-arm64_x86_64-simulator ios-arm64_x86_64-maccatalyst)
+          fi
+          if [[ "$INCLUDE_MACOS" == true ]]; then
+            expected+=(macos-arm64_x86_64)
+          fi
+          src/stream_build/scripts/check-xcframework-slices.sh \
+            "${GITHUB_WORKSPACE}/combine-in-audio-only/WebRTC.xcframework" "${expected[@]}"
+
+      - name: Rename and zip audio-only products
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos) }}
+        env:
+          INCLUDE_IOS: ${{ inputs.ios }}
+          INCLUDE_MACOS: ${{ inputs.macos }}
+        run: |
+          set -euo pipefail
+          root="${GITHUB_WORKSPACE}/combine-in-audio-only"
+          dest="${root}/WebRTC.xcframework"
+          test -d "${dest}"
+          if [[ ! -f "${dest}/LICENSE.md" ]]; then
+            license="$(find "${root}" -path '*/WebRTC.xcframework/LICENSE.md' ! -path "${dest}/LICENSE.md" | head -n 1 || true)"
+            if [[ -n "${license}" ]]; then
+              cp "${license}" "${dest}/LICENSE.md"
+            fi
+          fi
+          symbols="${GITHUB_WORKSPACE}/audio-only-symbols"
+          mkdir -p "${symbols}"
+          for platform in ios macos; do
+            [[ "$platform" != ios || "$INCLUDE_IOS" == true ]] || continue
+            [[ "$platform" != macos || "$INCLUDE_MACOS" == true ]] || continue
+            archive="${root}/audio-only-products-${platform}/WebRTC.dSYMs.zip"
+            test -f "$archive"
+            ditto -x -k "$archive" "$symbols"
           done
           named="${GITHUB_WORKSPACE}/audio-only-named"
           final="${GITHUB_WORKSPACE}/final-apple-audio-only"
           mkdir -p "${final}"
           rename="src/stream_build/scripts/rename-apple.sh"
+          "${rename}" --src "${dest}" --dest "${named}" --new WebRTCAudioOnly
+          "${rename}" --src "${symbols}/WebRTC.dSYMs" --dest "${named}" --new WebRTCAudioOnly
           for kind in xcframework dSYMs; do
-            "${rename}" --src "${root}/WebRTC.${kind}" --dest "${named}" --new WebRTCAudioOnly
             ditto -c -k --sequesterRsrc --keepParent \
               "${named}/WebRTCAudioOnly.${kind}" "${final}/WebRTCAudioOnly.${kind}.zip"
           done
 
       - name: Upload WebRTC.xcframework.zip
-        if: ${{ inputs.ios || inputs.macos }}
+        if: ${{ needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-apple
@@ -888,7 +1190,7 @@ jobs:
           retention-days: 7
 
       - name: Upload WebRTC.dSYMs.zip
-        if: ${{ inputs.config == 'release' && (inputs.ios || inputs.macos) }}
+        if: ${{ inputs.config == 'release' && needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-apple-dsyms
@@ -897,7 +1199,7 @@ jobs:
           retention-days: 7
 
       - name: Upload WebRTCAudioOnly files
-        if: ${{ inputs.audio_only }}
+        if: ${{ needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-apple-audio-only
@@ -906,7 +1208,7 @@ jobs:
           retention-days: 7
 
       - name: Upload libwebrtc.aar
-        if: ${{ inputs.android }}
+        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-android
@@ -915,7 +1217,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Windows libs
-        if: ${{ inputs.windows }}
+        if: ${{ inputs.windows && needs.plan.outputs.build_video_and_audio == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-windows
@@ -926,7 +1228,7 @@ jobs:
       # One SBOM per release file, from the SBOMs the build jobs wrote.
       # The SBOM never blocks a release: these steps may fail, and the release goes out without it.
       - name: Download SBOM parts
-        if: ${{ inputs.ios || inputs.audio_only || inputs.macos || inputs.android }}
+        if: ${{ (needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos || inputs.android)) || (needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos)) }}
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -936,7 +1238,7 @@ jobs:
 
       - name: Write release SBOMs
         id: sbom
-        if: ${{ inputs.ios || inputs.audio_only || inputs.macos || inputs.android }}
+        if: ${{ (needs.plan.outputs.build_video_and_audio == 'true' && (inputs.ios || inputs.macos || inputs.android)) || (needs.plan.outputs.build_audio_only == 'true' && (inputs.ios || inputs.macos)) }}
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -959,7 +1261,7 @@ jobs:
               --version "${RELEASE_VERSION}" --output "${out}/webrtc-apple.cdx.json"
           fi
           audio_only=()
-          for part in sbom-in/sbom-part-ios-audio-only/ios-audio-only.cdx.json; do
+          for part in sbom-in/sbom-part-ios-audio-only/ios-audio-only.cdx.json sbom-in/sbom-part-macos-audio-only/macos-audio-only.cdx.json; do
             if [[ -f "${part}" ]]; then
               audio_only+=(--part "${part}")
             fi
@@ -1074,6 +1376,7 @@ jobs:
           groups=(
             "WebRTC.xcframework.zip WebRTC.dSYMs.zip webrtc-apple.cdx.json"
             "libwebrtc.aar webrtc-android.cdx.json"
+            "libwebrtc-audio-only.aar"
             "WebRTCAudioOnly.xcframework.zip WebRTCAudioOnly.dSYMs.zip webrtc-apple-audio-only.cdx.json"
             "LICENSE.md"
           )
@@ -1248,14 +1551,14 @@ jobs:
           gh "${trigger_args[@]}"
 
       - name: Download repackaged Android AAR
-        if: ${{ inputs.android }}
+        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: products-android-repackaged
           path: repackaged
 
       - name: Send repackaged AAR to stream-video-android-webrtc
-        if: ${{ inputs.android }}
+        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
