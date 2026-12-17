@@ -299,6 +299,7 @@ main() {
     -e "ADB_SERVER=${adb_server}"
     -e "ARCHS=${ARCHS:-}"
     -e "ANDROID_NAMESPACE=${ANDROID_NAMESPACE:-org.webrtc}"
+    -e "ANDROID_VARIANT=${ANDROID_VARIANT:-}"
     -e "GN_ARGS=${GN_ARGS:-}"
     -e "EXTRA_GN_ARGS=${EXTRA_GN_ARGS:-}"
     -e "WEBRTC_REPO=${WEBRTC_REPO:-}"

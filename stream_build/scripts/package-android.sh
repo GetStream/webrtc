@@ -14,6 +14,7 @@ OUT=""
 PRODUCTS=""
 SLICES=""
 NAMESPACE="org.webrtc"
+VARIANT=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,6 +23,7 @@ while [[ $# -gt 0 ]]; do
     --products) PRODUCTS="$2"; shift 2 ;;
     --slices) SLICES="$2"; shift 2 ;;
     --namespace) NAMESPACE="$2"; shift 2 ;;
+    --variant) VARIANT="$2"; shift 2 ;;
     *) die "package-android.sh: unknown flag $1" ;;
   esac
 done
@@ -43,6 +45,12 @@ case "$NAMESPACE" in
   *)
     die "ANDROID_NAMESPACE must be org.webrtc or io.getstream.webrtc (got '$NAMESPACE')"
     ;;
+esac
+
+case "$VARIANT" in
+  "") ;;
+  audio-only) aar_name="${aar_name%.aar}-audio-only.aar" ;;
+  *) die "ANDROID_VARIANT must be empty or audio-only (got '$VARIANT')" ;;
 esac
 
 manifest="$SRC/sdk/android/AndroidManifest.xml"

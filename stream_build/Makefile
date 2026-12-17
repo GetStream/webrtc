@@ -19,6 +19,8 @@
 # make sbom writes a CycloneDX SBOM of the third-party code a build links
 # (default PRODUCTS/sbom-<platform>.cdx.json, or SBOM=path).
 # ANDROID_NAMESPACE=io.getstream.webrtc rewrites the Android package before build.
+# ANDROID_VARIANT=audio-only adds gn/android-audio-only.args to Android slices
+# and packages libwebrtc-audio-only.aar.
 # make migrate plan|prepare|open
 #   Extended-stable migration. No bootstrap. FORCE=1 retries an existing PR.
 
@@ -60,12 +62,16 @@ XCFRAMEWORK   ?= $(PRODUCTS)/WebRTC.xcframework
 AAR           ?= $(PRODUCTS)/libwebrtc.aar
 RENAMED       ?= $(PRODUCTS)/renamed
 ANDROID_NAMESPACE ?= org.webrtc
+ANDROID_VARIANT   ?=
 SBOM          ?=
 SIMULATOR_PLATFORM ?=
 SIMULATOR_VERSION  ?=
 EXTRA_ARGS    ?=
 
 ALL_GN_ARGS := $(strip $(EXTRA_GN_ARGS) $(GN_ARGS))
+# Overlay for TARGET. Only Android slices get the variant's args.
+android_variant_overlay = $(if $(and $(filter android-%,$(TARGET)),$(filter audio-only,$(ANDROID_VARIANT))),--overlay android-audio-only,)
+android_variant_check   = $(if $(filter android-%,$(TARGET)),validate-android-variant,)
 
 CATALYST_SLICES  := catalyst-arm64 catalyst-x64
 IOS_SLICES       := ios-arm64-device ios-arm64-simulator ios-x64-simulator $(CATALYST_SLICES)
@@ -96,13 +102,14 @@ PLATFORM  := $(firstword $(filter $(PLATFORMS),$(MAKECMDGOALS)))
 export DEPS_ROOT WEBRTC_SRC WEBRTC_ROOT WEBRTC_REPO WEBRTC_REVISION WEBRTC_REF
 export TARGET_OS JOBS SHALLOW RUN_HOOKS CONFIG OUT PRODUCTS ARCHS SKIP_LICENSES
 export GN_ARGS EXTRA_GN_ARGS ALL_GN_ARGS GIT_CACHE_PATH CONFIRM BOOTSTRAP_SRC
-export ANDROID_NAMESPACE ARCH ADB_SERVER STREAM_ANDROID_IN_DOCKER
+export ANDROID_NAMESPACE ANDROID_VARIANT ARCH ADB_SERVER STREAM_ANDROID_IN_DOCKER
 
 .DEFAULT_GOAL := help
 
 .PHONY: help check bootstrap deps runhooks gen ninja slice clean print-gn-args \
 	announce require-layout require-gclient require-src require-darwin \
 	require-linux require-windows maybe-deps validate-android-test-args \
+	validate-android-variant \
 	combine apple rename rename-apple rename-android rewrite-android-namespace \
 	sbom sbom-ios sbom-macos sbom-android \
 	migrate plan prepare open issue docker-cleanup \
@@ -161,12 +168,13 @@ help:
 	@echo "  ADB_SERVER=host:port uses the first matching emulator (checked before the test build)"
 	@echo "  omit ADB_SERVER to boot an emulator here (no /dev/kvm uses -accel off)"
 	@echo "  ANDROID_NAMESPACE=org.webrtc (default) or io.getstream.webrtc"
+	@echo "  ANDROID_VARIANT=audio-only builds and packages libwebrtc-audio-only.aar (empty = default)"
 	@echo "  make build ios GN_ARGS='rtc_use_h264=false' CONFIG=debug"
 	@echo "  make bootstrap CONFIRM=1"
 	@echo "  make build ios SKIP_MACCATALYST=1"
 	@echo
 	@echo "Also: deps runhooks check clean print-gn-args TARGET=slice"
-	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED SBOM ANDROID_NAMESPACE SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST CONFIRM"
+	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED SBOM ANDROID_NAMESPACE ANDROID_VARIANT SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST CONFIRM"
 	@echo "OUT defaults to DEPS_ROOT/out (sibling of src)."
 
 check:
@@ -189,9 +197,9 @@ deps: require-gclient
 runhooks: require-gclient
 	@$(SCRIPTS)/deps.sh runhooks
 
-print-gn-args: require-layout
+print-gn-args: require-layout $(android_variant_check)
 	@test -n "$(TARGET)" || { echo "TARGET is required (slice name)"; exit 1; }
-	@$(SCRIPTS)/gn-gen.sh --print --slice "$(TARGET)" --config "$(CONFIG)" --extra "$(ALL_GN_ARGS)"
+	@$(SCRIPTS)/gn-gen.sh --print --slice "$(TARGET)" --config "$(CONFIG)" $(android_variant_overlay) --extra "$(ALL_GN_ARGS)"
 
 require-layout:
 	@$(SCRIPTS)/bootstrap.sh --check
@@ -253,6 +261,7 @@ announce:
 	     if [[ "$(VERB)" != rename ]]; then \
 	       echo "    slices:     $(android_slices)"; \
 	       echo "    namespace:  $(ANDROID_NAMESPACE)"; \
+	       if [[ -n "$(ANDROID_VARIANT)" ]]; then echo "    variant:    $(ANDROID_VARIANT)"; fi; \
 	     fi ;; \
 	   windows) echo "    slices:     $(windows_slices)" ;; \
 	 esac; \
@@ -305,6 +314,12 @@ build test package:
 docker-cleanup:
 	@$(SCRIPTS)/android-docker.sh cleanup
 
+validate-android-variant:
+	@case "$(ANDROID_VARIANT)" in \
+	  ""|audio-only) ;; \
+	  *) echo "ANDROID_VARIANT must be empty or audio-only (got '$(ANDROID_VARIANT)')"; exit 1 ;; \
+	esac
+
 validate-android-test-args:
 	@$(SCRIPTS)/run-android-tests.sh --check-args --arch "$(if $(ARCH),$(ARCH),x64)" $(if $(ADB_SERVER),--adb-server "$(ADB_SERVER)",)
 
@@ -340,14 +355,14 @@ rewrite-android-namespace: require-src
 	  *) echo "ANDROID_NAMESPACE must be org.webrtc or io.getstream.webrtc (got '$(ANDROID_NAMESPACE)')"; exit 1 ;; \
 	esac
 
-gen: require-src
+gen: require-src $(android_variant_check)
 	@test -n "$(TARGET)" || { echo "TARGET is required (slice name)"; exit 1; }
 	@$(SCRIPTS)/gn-gen.sh \
 		--src "$(WEBRTC_SRC)" \
 		--out "$(OUT)/$(TARGET)" \
 		--slice "$(TARGET)" \
 		--config "$(CONFIG)" \
-		--extra "$(ALL_GN_ARGS)"
+		$(android_variant_overlay) --extra "$(ALL_GN_ARGS)"
 
 ninja: require-src
 	@test -n "$(TARGET)" || { echo "TARGET is required (slice name)"; exit 1; }
@@ -373,7 +388,7 @@ $(addprefix build-slice-,$(IOS_SLICES) $(MACOS_SLICES) $(ANDROID_SLICES) $(WINDO
 build-ios: require-darwin maybe-deps require-src $(addprefix build-slice-,$(ios_slices))
 build-macos: require-darwin maybe-deps require-src $(addprefix build-slice-,$(MACOS_SLICES))
 $(addprefix build-slice-,$(ANDROID_SLICES)): rewrite-android-namespace
-build-android: require-linux maybe-deps require-src rewrite-android-namespace $(addprefix build-slice-,$(android_slices))
+build-android: require-linux validate-android-variant maybe-deps require-src rewrite-android-namespace $(addprefix build-slice-,$(android_slices))
 build-windows: require-windows maybe-deps require-src $(addprefix build-slice-,$(windows_slices))
 
 package-ios package-macos: ZIP = 1
@@ -394,13 +409,13 @@ package-macos: require-darwin require-src
 		--slices "$(MACOS_SLICES)" \
 		$(if $(filter 1,$(ZIP)),--zip,)
 
-package-android: require-linux require-src
+package-android: require-linux validate-android-variant require-src
 	@$(SCRIPTS)/package-android.sh \
 		--src "$(WEBRTC_SRC)" \
 		--out "$(OUT)" \
 		--products "$(PRODUCTS)" \
 		--slices "$(android_slices)" \
-		--namespace "$(ANDROID_NAMESPACE)"
+		--namespace "$(ANDROID_NAMESPACE)" $(if $(ANDROID_VARIANT),--variant "$(ANDROID_VARIANT)",)
 
 package-windows: require-windows require-src
 	@$(SCRIPTS)/package-windows.sh \

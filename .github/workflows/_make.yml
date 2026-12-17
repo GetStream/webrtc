@@ -49,6 +49,11 @@ on:
         required: false
         type: string
         default: ""
+      android_variant:
+        description: Android build variant, standard or audio-only. Empty means standard. Build mode only.
+        required: false
+        type: string
+        default: ""
       android_workflow_ref:
         description: Branch, tag, or SHA of stream-video-android-webrtc whose publish workflow to run. Empty uses that repo's default branch.
         required: false
@@ -114,12 +119,28 @@ jobs:
         if: ${{ inputs.android }}
         env:
           ANDROID_ARCH: ${{ inputs.android_arch }}
+          ANDROID_VARIANT: ${{ inputs.android_variant }}
+          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           if [[ -n "${ANDROID_ARCH}" && "${ANDROID_ARCH}" =~ [[:space:]] ]]; then
             echo "::error::android_arch accepts a single ABI, for example arm64-v8a."
             exit 1
           fi
+          case "${ANDROID_VARIANT}" in
+            ""|standard) ;;
+            audio-only)
+              # Package and release pass libwebrtc.aar through by name.
+              if [[ "${MODE}" != "build" ]]; then
+                echo "::error::android_variant=audio-only is supported in build mode only (got mode '${MODE}')."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::android_variant must be standard or audio-only (got '${ANDROID_VARIANT}')."
+              exit 1
+              ;;
+          esac
 
   plan:
     name: Plan
@@ -360,6 +381,7 @@ jobs:
           SKIP_DEPS: "1"
           ANDROID_ARCH: ${{ inputs.android_arch }}
           ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+          ANDROID_VARIANT: ${{ inputs.android_variant == 'audio-only' && 'audio-only' || '' }}
         run: |
           set -euo pipefail
           extra=()
@@ -376,6 +398,7 @@ jobs:
           SKIP_DEPS: "1"
           ANDROID_ARCH: ${{ inputs.android_arch }}
           ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+          ANDROID_VARIANT: ${{ inputs.android_variant == 'audio-only' && 'audio-only' || '' }}
         run: |
           set -euo pipefail
           extra=()
@@ -402,6 +425,7 @@ jobs:
           SBOM: ${{ github.workspace }}/sbom/android.cdx.json
           ANDROID_ARCH: ${{ inputs.android_arch }}
           ANDROID_NAMESPACE: ${{ matrix.android_namespace }}
+          ANDROID_VARIANT: ${{ inputs.android_variant == 'audio-only' && 'audio-only' || '' }}
         run: |
           set -euo pipefail
           extra=()

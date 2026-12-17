@@ -213,6 +213,7 @@ Hetzner inputs. Composite actions must not use `${{ secrets.* }}`.
 | `ZIP` | Defaults to `1` for Apple package commands (`0` opts out); `0` for combine/Windows (`1` opts in). |
 | `XCFRAMEWORK` | input for `make rename apple` (default `$(PRODUCTS)/WebRTC.xcframework`) |
 | `ANDROID_NAMESPACE` | `org.webrtc` (default) or `io.getstream.webrtc`. The latter rewrites sources before `make build android` and packages `libwebrtc-repackaged.aar`. |
+| `ANDROID_VARIANT` | Empty (default) or `audio-only`. `audio-only` adds `gn/android-audio-only.args` to Android slices and packages `libwebrtc-audio-only.aar` (`libwebrtc-repackaged-audio-only.aar` with `io.getstream.webrtc`). |
 | `AAR` | input for `make rename android` (default `$(PRODUCTS)/libwebrtc.aar`) |
 | `RENAMED` | output dir for `make rename` (default `$(PRODUCTS)/renamed`) |
 | `SKIP_DEPS` | `1` skips gclient sync only; build still runs. Default `0`. |

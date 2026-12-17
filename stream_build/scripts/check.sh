@@ -72,6 +72,14 @@ printf '%s\n' "$debug" | grep -q 'rtc_use_h264 = false'
 android="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a)"
 printf '%s\n' "$android" | grep -q 'target_os = "android"'
 printf '%s\n' "$android" | grep -q 'target_cpu = "arm64"'
+[[ "$android" != *stream_audio_only* ]]
+audio_only="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a ANDROID_VARIANT=audio-only)"
+printf '%s\n' "$audio_only" | grep -q 'stream_audio_only = true'
+printf '%s\n' "$audio_only" | grep -q 'target_cpu = "arm64"'
+ios_audio="$("${layout_make[@]}" -s print-gn-args TARGET=ios-arm64-device ANDROID_VARIANT=audio-only)"
+[[ "$ios_audio" == "$text" ]]
+bad_variant="$("${layout_make[@]}" -s print-gn-args TARGET=android-arm64-v8a ANDROID_VARIANT=video 2>&1 || true)"
+printf '%s\n' "$bad_variant" | grep -q 'ANDROID_VARIANT must be empty or audio-only'
 
 bad_arch="$("$ROOT/scripts/run-android-tests.sh" --check-args --arch ppc 2>&1 || true)"
 printf '%s\n' "$bad_arch" | grep -q 'ARCH must be x64 or arm64'
