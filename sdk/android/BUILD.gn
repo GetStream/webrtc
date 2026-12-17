@@ -1017,14 +1017,27 @@ if (current_os == "linux" || is_android) {
       "software_video_codecs",
       "environment_construction",
     ]
-    sources = [ "src/jni/vp8_codec.cc" ]
-    deps = [
-      ":base_jni",
-      ":generated_libvpx_vp8_jni",
-      ":video_jni",
-      "../../api/environment",
-      "../../modules/video_coding:webrtc_vp8",
-    ]
+    if (stream_audio_only) {
+      sources = [ "src/jni/audio_only/vp8_codec_stub.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_libvpx_vp8_jni",
+        ":native_api_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../api/video_codecs:video_codecs_api",
+        "//third_party/jni_zero",
+      ]
+    } else {
+      sources = [ "src/jni/vp8_codec.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_libvpx_vp8_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../modules/video_coding:webrtc_vp8",
+      ]
+    }
   }
 
   rtc_library("libvpx_vp9_jni") {
@@ -1033,14 +1046,27 @@ if (current_os == "linux" || is_android) {
       "software_video_codecs",
       "environment_construction",
     ]
-    sources = [ "src/jni/vp9_codec.cc" ]
-    deps = [
-      ":base_jni",
-      ":generated_libvpx_vp9_jni",
-      ":video_jni",
-      "../../api/environment",
-      "../../modules/video_coding:webrtc_vp9",
-    ]
+    if (stream_audio_only) {
+      sources = [ "src/jni/audio_only/vp9_codec_stub.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_libvpx_vp9_jni",
+        ":native_api_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../api/video_codecs:video_codecs_api",
+        "//third_party/jni_zero",
+      ]
+    } else {
+      sources = [ "src/jni/vp9_codec.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_libvpx_vp9_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../modules/video_coding:webrtc_vp9",
+      ]
+    }
   }
 
   rtc_library("libaom_av1_encoder_jni") {
@@ -1049,14 +1075,27 @@ if (current_os == "linux" || is_android) {
       "software_video_codecs",
       "environment_construction",
     ]
-    sources = [ "src/jni/libaom_av1_encoder.cc" ]
-    deps = [
-      ":base_jni",
-      ":generated_libaom_av1_encoder_jni",
-      ":video_jni",
-      "../../api/environment",
-      "../../modules/video_coding/codecs/av1:libaom_av1_encoder",
-    ]
+    if (stream_audio_only) {
+      sources = [ "src/jni/audio_only/libaom_av1_encoder_stub.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_libaom_av1_encoder_jni",
+        ":native_api_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../api/video_codecs:video_codecs_api",
+        "//third_party/jni_zero",
+      ]
+    } else {
+      sources = [ "src/jni/libaom_av1_encoder.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_libaom_av1_encoder_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../modules/video_coding/codecs/av1:libaom_av1_encoder",
+      ]
+    }
   }
 
   rtc_library("dav1d_av1_jni") {
@@ -1065,13 +1104,25 @@ if (current_os == "linux" || is_android) {
       "software_video_codecs",
       "environment_construction",
     ]
-    sources = [ "src/jni/dav1d_codec.cc" ]
-    deps = [
-      ":base_jni",
-      ":generated_dav1d_jni",
-      ":video_jni",
-      "../../modules/video_coding/codecs/av1:dav1d_decoder",
-    ]
+    if (stream_audio_only) {
+      sources = [ "src/jni/audio_only/dav1d_codec_stub.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_dav1d_jni",
+        ":native_api_jni",
+        ":video_jni",
+        "../../api/video_codecs:video_codecs_api",
+        "//third_party/jni_zero",
+      ]
+    } else {
+      sources = [ "src/jni/dav1d_codec.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_dav1d_jni",
+        ":video_jni",
+        "../../modules/video_coding/codecs/av1:dav1d_decoder",
+      ]
+    }
   }
 
   rtc_library("swcodecs_jni") {
@@ -1080,24 +1131,41 @@ if (current_os == "linux" || is_android) {
       "software_video_codecs",
       "environment_construction",
     ]
-    sources = [
-      "src/jni/software_video_decoder_factory.cc",
-      "src/jni/software_video_encoder_factory.cc",
-    ]
-    deps = [
-      ":base_jni",
-      ":generated_swcodecs_jni",
-      ":libvpx_vp8_jni",
-      ":libvpx_vp9_jni",
-      ":native_api_jni",
-      ":video_jni",
-      "../../api/environment",
-      "../../api/video_codecs:builtin_video_decoder_factory",
-      "../../api/video_codecs:builtin_video_encoder_factory",
-      "../../api/video_codecs:video_codecs_api",
-      "../../extensions/android/simulcast:simulcast_jni",  # STREAM-CUSTOM
-      "//third_party/jni_zero",
-    ]
+    if (stream_audio_only) {
+      sources =
+          [ "src/jni/audio_only/software_video_codec_factories_stub.cc" ]
+      deps = [
+        ":base_jni",
+        ":generated_swcodecs_jni",
+        ":libvpx_vp8_jni",
+        ":libvpx_vp9_jni",
+        ":native_api_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../api/video_codecs:video_codecs_api",
+        "../../extensions/android/simulcast:simulcast_jni",  # STREAM-CUSTOM
+        "//third_party/jni_zero",
+      ]
+    } else {
+      sources = [
+        "src/jni/software_video_decoder_factory.cc",
+        "src/jni/software_video_encoder_factory.cc",
+      ]
+      deps = [
+        ":base_jni",
+        ":generated_swcodecs_jni",
+        ":libvpx_vp8_jni",
+        ":libvpx_vp9_jni",
+        ":native_api_jni",
+        ":video_jni",
+        "../../api/environment",
+        "../../api/video_codecs:builtin_video_decoder_factory",
+        "../../api/video_codecs:builtin_video_encoder_factory",
+        "../../api/video_codecs:video_codecs_api",
+        "../../extensions/android/simulcast:simulcast_jni",  # STREAM-CUSTOM
+        "//third_party/jni_zero",
+      ]
+    }
   }
 
   ######################

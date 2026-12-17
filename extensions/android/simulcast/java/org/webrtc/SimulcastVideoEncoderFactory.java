@@ -45,7 +45,8 @@ public class SimulcastVideoEncoderFactory implements VideoEncoderFactory {
             codecs.addAll(Arrays.asList(fallback.getSupportedCodecs()));
         }
         codecs.addAll(nativeVP9Codecs());
-        codecs.add(nativeAV1Codec());
+        VideoCodecInfo av1Codec = nativeAV1Codec();
+        if (av1Codec != null) codecs.add(av1Codec);
         
         // Sort codecs: first by codec type (name), then by scalability mode presence
         // Codecs with scalability modes come first within the same type
