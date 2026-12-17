@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Pack already-built Android ABI dirs into libwebrtc.aar.
+# --audio-only names it libwebrtc-audio-only.aar (AUDIO_ONLY=1 builds).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,6 +15,7 @@ OUT=""
 PRODUCTS=""
 SLICES=""
 NAMESPACE="org.webrtc"
+AUDIO_ONLY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,6 +24,7 @@ while [[ $# -gt 0 ]]; do
     --products) PRODUCTS="$2"; shift 2 ;;
     --slices) SLICES="$2"; shift 2 ;;
     --namespace) NAMESPACE="$2"; shift 2 ;;
+    --audio-only) AUDIO_ONLY=1; shift ;;
     *) die "package-android.sh: unknown flag $1" ;;
   esac
 done
@@ -44,6 +47,9 @@ case "$NAMESPACE" in
     die "ANDROID_NAMESPACE must be org.webrtc or io.getstream.webrtc (got '$NAMESPACE')"
     ;;
 esac
+if [[ "$AUDIO_ONLY" == 1 ]]; then
+  aar_name="${aar_name%.aar}-audio-only.aar"
+fi
 
 manifest="$SRC/sdk/android/AndroidManifest.xml"
 proguard="$SRC/sdk/android/proguard.txt"

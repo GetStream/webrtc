@@ -42,16 +42,18 @@ members-for <ios|macos|android>
   .cipd and src/resources. android also packs Debian sysroots under
   src/build/linux.
 
-build-members-for <ios|macos|android> [production|test]
+build-members-for <ios|macos|android> [production|test|audio-only]
   Print the ARCHIVE_MEMBERS for that build. production is the default.
   production packs the slice directories. test packs the debug test
-  output directory.
+  output directory. audio-only packs the slice directories under
+  out/audio-only.
 
-build-image-for <ios|macos|android> <debug|release> <production|test>
+build-image-for <ios|macos|android> <debug|release> <production|test|audio-only>
   Print the GHCR image. production is
   webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform>.
-  Test caches are debug only. release combined with test is rejected.
+  audio-only is webrtc-build-cache-release-<platform>-audio-only.
+  Test caches are debug only. Audio-only caches are release only.
 
 build-fingerprint
   Print a sha256 of file sizes and paths under $ARCHIVE_MEMBERS in
@@ -228,6 +230,17 @@ cmd_build_members_for() {
           ;;
       esac
       ;;
+    audio-only)
+      case "$platform" in
+        ios) printf '%s\n' "out/audio-only/ios-* out/audio-only/catalyst-*" ;;
+        macos) printf '%s\n' "out/audio-only/macos-*" ;;
+        android) printf '%s\n' "out/audio-only/android-*" ;;
+        *)
+          echo "no audio-only cache for ${platform}" >&2
+          return 1
+          ;;
+      esac
+      ;;
     test)
       case "$platform" in
         ios) printf '%s\n' "out/ios_tests" ;;
@@ -240,7 +253,7 @@ cmd_build_members_for() {
       esac
       ;;
     *)
-      echo "kind must be production or test" >&2
+      echo "kind must be production, test, or audio-only" >&2
       return 1
       ;;
   esac
@@ -265,15 +278,25 @@ cmd_build_image_for() {
       ;;
   esac
   case "$kind" in
-    production|test) ;;
+    production|test|audio-only) ;;
     *)
-      echo "kind must be production or test" >&2
+      echo "kind must be production, test, or audio-only" >&2
       return 1
       ;;
   esac
   if [[ "$kind" == test && "$configuration" != debug ]]; then
     echo "test caches are debug only" >&2
     return 1
+  fi
+  if [[ "$kind" == audio-only ]]; then
+    if [[ "$configuration" != release ]]; then
+      echo "audio-only caches are release only" >&2
+      return 1
+    fi
+    # The members case below is the list of platforms with an audio-only cache.
+    cmd_build_members_for "$platform" audio-only >/dev/null || return 1
+    printf '%s\n' "ghcr.io/getstream/webrtc-build-cache-release-${platform}-audio-only"
+    return 0
   fi
   if [[ "$kind" == test ]]; then
     printf '%s\n' "ghcr.io/getstream/webrtc-test-cache-${platform}"

@@ -1,0 +1,12 @@
+# Overlay for the audio-only iOS build (make ... ios AUDIO_ONLY=1).
+stream_audio_only = true
+stream_enable_rendering_backend = false
+rtc_rust = false
+rtc_enable_protobuf = false
+rtc_enable_sctp = false
+rtc_disable_logging = true
+rtc_disable_check_msg = true
+rtc_disable_metrics = true
+rtc_disable_trace_events = true
+optimize_for_size = true
+use_thin_lto = true

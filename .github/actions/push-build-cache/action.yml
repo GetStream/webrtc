@@ -3,7 +3,8 @@ description: >
   Push the build cache for this platform, configuration, and kind.
   production is webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform> and only accepts configuration
-  debug. The caller needs contents: read and packages: write.
+  debug. audio-only is webrtc-build-cache-release-<platform>-audio-only
+  (release). The caller needs contents: read and packages: write.
 
 inputs:
   platform:
@@ -13,7 +14,7 @@ inputs:
     description: debug or release. Test pushes are debug only.
     required: true
   kind:
-    description: production or test.
+    description: production, test, or audio-only.
     required: true
   tag:
     description: Immutable registry tag. latest is rejected.
