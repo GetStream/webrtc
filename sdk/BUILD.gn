@@ -1570,6 +1570,69 @@ if (is_ios || is_mac) {
       outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
     }
 
+    if (stream_audio_only) {
+      # STREAM-CUSTOM: the audio-only frameworks ship no video, data channel,
+      # frame encryption, legacy stats or logger headers. macOS drops the
+      # iOS-only ones from this list. The Makefile (stream_build) looks for the
+      # name stream_audio_only_objc_headers to detect the macOS audio-only
+      # build, so keep it.
+      stream_audio_only_objc_headers = [
+        "objc/api/peerconnection/RTCAudioDeviceModule.h",
+        "objc/api/peerconnection/RTCAudioSource.h",
+        "objc/api/peerconnection/RTCAudioTrack.h",
+        "objc/api/peerconnection/RTCCertificate.h",
+        "objc/api/peerconnection/RTCConfiguration.h",
+        "objc/api/peerconnection/RTCCryptoOptions.h",
+        "objc/api/peerconnection/RTCDtlsFingerprint.h",
+        "objc/api/peerconnection/RTCDtmfSender.h",
+        "objc/api/peerconnection/RTCFieldTrials.h",
+        "objc/api/peerconnection/RTCIODevice.h",
+        "objc/api/peerconnection/RTCIceCandidate.h",
+        "objc/api/peerconnection/RTCIceCandidateErrorEvent.h",
+        "objc/api/peerconnection/RTCIceServer.h",
+        "objc/api/peerconnection/RTCMediaConstraints.h",
+        "objc/api/peerconnection/RTCMediaSource.h",
+        "objc/api/peerconnection/RTCMediaStream.h",
+        "objc/api/peerconnection/RTCMediaStreamTrack.h",
+        "objc/api/peerconnection/RTCMetrics.h",
+        "objc/api/peerconnection/RTCMetricsSampleInfo.h",
+        "objc/api/peerconnection/RTCPeerConnection.h",
+        "objc/api/peerconnection/RTCPeerConnectionFactory.h",
+        "objc/api/peerconnection/RTCPeerConnectionFactoryOptions.h",
+        "objc/api/peerconnection/RTCRtcpParameters.h",
+        "objc/api/peerconnection/RTCRtpCapabilities.h",
+        "objc/api/peerconnection/RTCRtpCodecCapability.h",
+        "objc/api/peerconnection/RTCRtpCodecParameters.h",
+        "objc/api/peerconnection/RTCRtpEncodingParameters.h",
+        "objc/api/peerconnection/RTCRtpHeaderExtension.h",
+        "objc/api/peerconnection/RTCRtpHeaderExtensionCapability.h",
+        "objc/api/peerconnection/RTCRtpParameters.h",
+        "objc/api/peerconnection/RTCRtpReceiver.h",
+        "objc/api/peerconnection/RTCRtpSender.h",
+        "objc/api/peerconnection/RTCRtpSource.h",
+        "objc/api/peerconnection/RTCRtpTransceiver.h",
+        "objc/api/peerconnection/RTCSSLAdapter.h",
+        "objc/api/peerconnection/RTCSessionDescription.h",
+        "objc/api/peerconnection/RTCStatisticsReport.h",
+        "objc/api/peerconnection/RTCTracing.h",
+        "objc/base/RTCAudioRenderer.h",
+        "objc/base/RTCLogging.h",
+        "objc/base/RTCMacros.h",
+        "objc/base/RTCSSLCertificateVerifier.h",
+        "objc/components/audio/RTCAudioBuffer.h",
+        "objc/components/audio/RTCAudioCustomProcessingDelegate.h",
+        "objc/components/audio/RTCAudioDevice.h",
+        "objc/components/audio/RTCAudioProcessingConfig.h",
+        "objc/components/audio/RTCAudioProcessingModule.h",
+        "objc/components/audio/RTCAudioSession.h",
+        "objc/components/audio/RTCAudioSessionConfiguration.h",
+        "objc/components/audio/RTCDefaultAudioProcessingModule.h",
+        "objc/components/network/RTCNetworkMonitor.h",
+        "objc/helpers/RTCDispatcher.h",
+        "objc/helpers/UIDevice+RTCDevice.h",
+      ]
+    }
+
     if (is_ios) {
       apple_framework_bundle_with_umbrella_header("framework_objc") {
         info_plist = "objc/Info.plist"
@@ -1721,61 +1784,7 @@ if (is_ios || is_mac) {
           # STREAM-CUSTOM: the audio-only framework ships no video, data
           # channel, frame encryption, legacy stats or logger headers.
           common_objc_headers = []
-          common_objc_headers = [
-            "objc/api/peerconnection/RTCAudioDeviceModule.h",
-            "objc/api/peerconnection/RTCAudioSource.h",
-            "objc/api/peerconnection/RTCAudioTrack.h",
-            "objc/api/peerconnection/RTCCertificate.h",
-            "objc/api/peerconnection/RTCConfiguration.h",
-            "objc/api/peerconnection/RTCCryptoOptions.h",
-            "objc/api/peerconnection/RTCDtlsFingerprint.h",
-            "objc/api/peerconnection/RTCDtmfSender.h",
-            "objc/api/peerconnection/RTCFieldTrials.h",
-            "objc/api/peerconnection/RTCIODevice.h",
-            "objc/api/peerconnection/RTCIceCandidate.h",
-            "objc/api/peerconnection/RTCIceCandidateErrorEvent.h",
-            "objc/api/peerconnection/RTCIceServer.h",
-            "objc/api/peerconnection/RTCMediaConstraints.h",
-            "objc/api/peerconnection/RTCMediaSource.h",
-            "objc/api/peerconnection/RTCMediaStream.h",
-            "objc/api/peerconnection/RTCMediaStreamTrack.h",
-            "objc/api/peerconnection/RTCMetrics.h",
-            "objc/api/peerconnection/RTCMetricsSampleInfo.h",
-            "objc/api/peerconnection/RTCPeerConnection.h",
-            "objc/api/peerconnection/RTCPeerConnectionFactory.h",
-            "objc/api/peerconnection/RTCPeerConnectionFactoryOptions.h",
-            "objc/api/peerconnection/RTCRtcpParameters.h",
-            "objc/api/peerconnection/RTCRtpCapabilities.h",
-            "objc/api/peerconnection/RTCRtpCodecCapability.h",
-            "objc/api/peerconnection/RTCRtpCodecParameters.h",
-            "objc/api/peerconnection/RTCRtpEncodingParameters.h",
-            "objc/api/peerconnection/RTCRtpHeaderExtension.h",
-            "objc/api/peerconnection/RTCRtpHeaderExtensionCapability.h",
-            "objc/api/peerconnection/RTCRtpParameters.h",
-            "objc/api/peerconnection/RTCRtpReceiver.h",
-            "objc/api/peerconnection/RTCRtpSender.h",
-            "objc/api/peerconnection/RTCRtpSource.h",
-            "objc/api/peerconnection/RTCRtpTransceiver.h",
-            "objc/api/peerconnection/RTCSSLAdapter.h",
-            "objc/api/peerconnection/RTCSessionDescription.h",
-            "objc/api/peerconnection/RTCStatisticsReport.h",
-            "objc/api/peerconnection/RTCTracing.h",
-            "objc/base/RTCAudioRenderer.h",
-            "objc/base/RTCLogging.h",
-            "objc/base/RTCMacros.h",
-            "objc/base/RTCSSLCertificateVerifier.h",
-            "objc/components/audio/RTCAudioBuffer.h",
-            "objc/components/audio/RTCAudioCustomProcessingDelegate.h",
-            "objc/components/audio/RTCAudioDevice.h",
-            "objc/components/audio/RTCAudioProcessingConfig.h",
-            "objc/components/audio/RTCAudioProcessingModule.h",
-            "objc/components/audio/RTCAudioSession.h",
-            "objc/components/audio/RTCAudioSessionConfiguration.h",
-            "objc/components/audio/RTCDefaultAudioProcessingModule.h",
-            "objc/components/network/RTCNetworkMonitor.h",
-            "objc/helpers/RTCDispatcher.h",
-            "objc/helpers/UIDevice+RTCDevice.h",
-          ]
+          common_objc_headers = stream_audio_only_objc_headers
         }
 
         sources = common_objc_headers
@@ -2010,6 +2019,34 @@ if (is_ios || is_mac) {
             "objc/api/peerconnection/RTCFileLogger.h",
           ]
         }
+        if (stream_audio_only) {
+          # STREAM-CUSTOM: the audio-only framework ships no video, data
+          # channel, frame encryption, legacy stats or logger headers, and
+          # none of the iOS-only audio session and device headers.
+          sources = []
+          sources = stream_audio_only_objc_headers - [
+                      "objc/components/audio/RTCAudioSession.h",
+                      "objc/components/audio/RTCAudioSessionConfiguration.h",
+                      "objc/components/network/RTCNetworkMonitor.h",
+                      "objc/helpers/UIDevice+RTCDevice.h",
+                    ]
+
+          # -all_load also loads libc++'s iostream.o, whose static initializer
+          # keeps about 100 KB of locale code alive. -ObjC, which every macOS
+          # link gets, loads the objects with Obj-C classes and categories.
+          # What it misses are the exported C functions and constants that
+          # nothing references; they are all in this archive.
+          #
+          # Wrapper SDKs rename the framework after the build, and
+          # install_name_tool rewrites the install name to the longer name.
+          # Reserve the room for any install name.
+          ldflags = [
+            "-Wl,-force_load," + rebase_path(
+                    "$target_out_dir/libpeerconnectionfactory_base_objc.a",
+                    root_build_dir),
+            "-Wl,-headerpad_max_install_names",
+          ]
+        }
 
         deps = [
           ":base_objc",
@@ -2025,7 +2062,19 @@ if (is_ios || is_mac) {
           ":videocodec_objc",
           ":videotoolbox_objc",
         ]
-        if (!build_with_chromium) {
+        if (stream_audio_only) {
+          deps -= [
+            ":default_codec_factory_objc",
+            ":desktopcapture_objc",
+            ":metal_objc",
+            ":native_video",
+            ":simulcast",
+            ":videocapture_objc",
+            ":videocodec_objc",
+            ":videotoolbox_objc",
+          ]
+        }
+        if (!build_with_chromium && !stream_audio_only) {
           deps += [
             ":callback_logger_objc",
             ":file_logger_objc",
@@ -2038,8 +2087,14 @@ if (is_ios || is_mac) {
           "CoreMedia.framework",
           "OpenGL.framework",
         ]
+        if (stream_audio_only) {
+          frameworks -= [ "OpenGL.framework" ]
+        }
 
         configs = [ "..:common_objc" ]
+        if (stream_audio_only) {
+          configs += [ ":stream_machine_outliner_link" ]
+        }
 
         public_configs = [ ":common_config_objc" ]
       }
