@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copy WebRTC.xcframework → StreamWebRTC.xcframework (original untouched).
+# --new NAME picks another name. --src may also be WebRTC.dSYMs (same rename).
 # Matches GetStream/webrtc fastlane rename_product and
 # stream-video-swift-webrtc clone_and_modify_xcframework.
 set -euo pipefail
@@ -23,6 +24,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --src) SRC="$2"; shift 2 ;;
     --dest) DEST_DIR="$2"; shift 2 ;;
+    --new) NEW="$2"; shift 2 ;;
     *) die "rename-apple.sh: unknown flag $1" ;;
   esac
 done
@@ -30,13 +32,13 @@ done
 [[ -n "$SRC" && -n "$DEST_DIR" ]] || die "rename-apple.sh requires --src --dest"
 [[ -d "$SRC" ]] || die "no xcframework at $SRC"
 base="$(basename "$SRC")"
-[[ "$base" == "${OLD}.xcframework" ]] || die "expected ${OLD}.xcframework, got $base"
+ext="${base#"$OLD"}"
+[[ "$base" == "$OLD"* && ( "$ext" == .xcframework || "$ext" == .dSYMs ) ]] || die "expected ${OLD}.xcframework or ${OLD}.dSYMs, got $base"
 
-dest="${DEST_DIR}/${NEW}.xcframework"
 src_abs="$(cd "$SRC" && pwd)"
 mkdir -p "$DEST_DIR"
 dest_parent="$(cd "$DEST_DIR" && pwd)"
-dest_abs="${dest_parent}/${NEW}.xcframework"
+dest_abs="${dest_parent}/${NEW}${ext}"
 [[ "$src_abs" != "$dest_abs" ]] || die "refusing to overwrite input $SRC"
 
 rm -rf "$dest_abs"
@@ -46,7 +48,7 @@ echo "copied $src_abs -> $dest_abs"
 while IFS= read -r -d '' path; do
   name="$(basename "$path")"
   case "$name" in
-    "${OLD}.framework"|"${OLD}.dSYM"|"${OLD}.h"|"$OLD")
+    "${OLD}.framework"|"${OLD}.framework.dSYM"|"${OLD}.dSYM"|"${OLD}.h"|"$OLD")
       dir="$(dirname "$path")"
       mv "$path" "${dir}/${name/${OLD}/${NEW}}"
       ;;

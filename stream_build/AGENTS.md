@@ -59,6 +59,19 @@ then packages `libwebrtc-repackaged.aar`. The WebRTC GitHub release keeps
 stream-video-android-webrtc. `make rename` remains an optional local command;
 the workflows do not call it.
 
+## Audio-only iOS build
+
+`make build|package ios AUDIO_ONLY=1` builds the audio-only framework
+(`stream_audio_only`; GN overlay `gn/audio-only.args`). It uses the slices in
+`AUDIO_ONLY_SLICES` (device, arm64 and x64 simulator; no Catalyst), builds in
+`$(OUT)/audio-only` (the build caches do not match it), and has no tests. GN
+fixes the framework name to `WebRTC`, so `package` renames the result with
+`rename-apple.sh --new WebRTCAudioOnly` into
+`$(PRODUCTS)/ios-audio-only/`: `WebRTCAudioOnly.xcframework.zip` and
+`WebRTCAudioOnly.dSYMs.zip`. `make combine` ignores this folder. The CI job
+`build_ios_audio_only` always uses `CONFIG=release` and does not use the build
+cache. Release attaches both ZIPs and `webrtc-apple-audio-only.cdx.json`.
+
 `make sbom` writes a CycloneDX 1.6 SBOM of the third-party code a build links
 (`SBOM=path`, default `$(PRODUCTS)/sbom-<platform>.cdx.json`). It asks
 `gn desc` for the deps of the targets `generate_licenses.py` uses, drops
@@ -76,6 +89,7 @@ version, so they survive promote-release.
 
 - `Makefile` — verb + platform dispatch
 - `gn/common.args` — Stream policy GN args
+- `gn/audio-only.args` — overlay for `AUDIO_ONLY=1`
 - `gn/slices.tsv` — slice → ninja target + GN overlay
 - `scripts/bootstrap.sh` — wrap this checkout as Chromium `webrtc/src`
 - `webrtc.mk` — catch-all parent `webrtc/Makefile` template (copied if missing)
@@ -83,7 +97,7 @@ version, so they survive promote-release.
 - `scripts/gn-gen.sh` — args.gn + gn gen
 - `scripts/package-apple.sh` — lipo + create-xcframework + separate dSYM archive
 - `scripts/combine-apple.sh` — discover platform xcframeworks and merge
-- `scripts/rename-apple.sh` — copy WebRTC.xcframework → StreamWebRTC
+- `scripts/rename-apple.sh` — copy WebRTC.xcframework (or WebRTC.dSYMs) → StreamWebRTC (`--new NAME` picks another)
 - `scripts/rename-android.sh` — copy libwebrtc.aar into PRODUCTS/renamed/
 - `scripts/rewrite-android-namespace.sh` — rewrite org.webrtc to io.getstream.webrtc before the Android build
 - `scripts/package-android.sh` — zip libwebrtc.aar or libwebrtc-repackaged.aar
