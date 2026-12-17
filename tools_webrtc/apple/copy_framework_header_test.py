@@ -10,6 +10,7 @@
 
 import unittest
 from copy_framework_header import _ReplaceDoubleQuote
+from copy_framework_header import _ResolveAudioOnly
 
 
 class TestCopyFramework(unittest.TestCase):
@@ -29,6 +30,41 @@ class TestCopyFramework(unittest.TestCase):
         _ReplaceDoubleQuote(
             """@property(atomic, strong) RTC_OBJC_TYPE(RTCVideoFrame) *\n"""),
         """@property(atomic, strong) RTC_OBJC_TYPE(RTCVideoFrame) *\n""")
+
+  def testResolveAudioOnly(self):
+    lines = [
+        '#if !defined(STREAM_AUDIO_ONLY)',
+        'video',
+        '#if TARGET_OS_IPHONE',
+        'camera',
+        '#else',
+        'screen',
+        '#endif',
+        '#endif  // !defined(STREAM_AUDIO_ONLY)',
+        'audio',
+        '#if defined(STREAM_AUDIO_ONLY)',
+        'audio init',
+        '#else',
+        'video init',
+        '#endif',
+        '#ifdef __cplusplus',
+        'native',
+        '#endif',
+    ]
+    self.assertEqual(
+        _ResolveAudioOnly(lines, True),
+        ['audio', 'audio init', '#ifdef __cplusplus', 'native', '#endif'])
+    self.assertEqual(_ResolveAudioOnly(lines, False), [
+        'video', '#if TARGET_OS_IPHONE', 'camera', '#else', 'screen', '#endif',
+        'audio', 'video init', '#ifdef __cplusplus', 'native', '#endif'
+    ])
+
+  def testResolveAudioOnlyRejectsOtherUses(self):
+    with self.assertRaises(ValueError):
+      _ResolveAudioOnly(['#if FOO && defined(STREAM_AUDIO_ONLY)', '#endif'],
+                        True)
+    with self.assertRaises(ValueError):
+      _ResolveAudioOnly(['#if !defined(STREAM_AUDIO_ONLY)'], True)
 
 
 if __name__ == '__main__':

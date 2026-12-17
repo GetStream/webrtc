@@ -1898,10 +1898,12 @@ void SdpOfferAnswerHandler::Initialize(
   webrtc_session_desc_factory_->set_is_unified_plan(IsUnifiedPlan());
 
   video_bitrate_allocator_factory_ = std::move(video_bitrate_allocator_factory);
+#if !defined(STREAM_AUDIO_ONLY)
   if (!video_bitrate_allocator_factory_) {
     video_bitrate_allocator_factory_ =
         CreateBuiltinVideoBitrateAllocatorFactory();
   }
+#endif
   codec_lookup_helper_ = codec_lookup_helper;
 
   max_sctp_streams_ = configuration.max_sctp_streams;

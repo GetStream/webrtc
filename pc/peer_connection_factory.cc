@@ -353,9 +353,13 @@ scoped_refptr<VideoTrackInterface> PeerConnectionFactory::CreateVideoTrack(
     scoped_refptr<VideoTrackSourceInterface> source,
     absl::string_view id) {
   RTC_DCHECK(signaling_thread()->IsCurrent());
+#if defined(STREAM_AUDIO_ONLY)
+  return nullptr;
+#else
   scoped_refptr<VideoTrackInterface> track =
       VideoTrack::Create(id, source, worker_thread());
   return VideoTrackProxy::Create(signaling_thread(), worker_thread(), track);
+#endif
 }
 
 scoped_refptr<AudioTrackInterface> PeerConnectionFactory::CreateAudioTrack(

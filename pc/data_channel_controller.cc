@@ -313,6 +313,10 @@ bool DataChannelController::HandleOpenMessage_n(
   if (type != DataMessageType::kControl || !IsOpenMessage(buffer))
     return false;
 
+#if defined(STREAM_AUDIO_ONLY)
+  // There is no SCTP transport, so no OPEN message can arrive. Consume it.
+  return true;
+#else
   // Received OPEN message; parse and signal that a new data channel should
   // be created.
   std::string label;
@@ -340,6 +344,7 @@ bool DataChannelController::HandleOpenMessage_n(
                       << channel_or_error;
   }
   return true;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void DataChannelController::OnDataChannelOpenMessage(
