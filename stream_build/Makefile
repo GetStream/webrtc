@@ -5,6 +5,9 @@
 #   make rename apple|android
 #   make sbom ios|macos|android
 # GN overrides: CONFIG=debug GN_ARGS='key=value key2=value'
+# AUDIO_ONLY=1 builds the audio-only variant (build|package ios only) in out/audio-only.
+# package stages WebRTC.xcframework.zip and WebRTC.dSYMs.zip under out/audio-only/_package/ios;
+# rename-apple.sh --new WebRTCAudioOnly renames them.
 #
 # Layout: Chromium-style webrtc/src (this git checkout). Run make bootstrap
 # once. Other verbs assume that layout.
@@ -49,7 +52,9 @@ ifneq ($(WEBRTC_ROOT),)
 DEPS_ROOT     ?= $(WEBRTC_ROOT)
 endif
 DEPS_ROOT     ?= $(abspath $(REPO_ROOT)/..)
-OUT           ?= $(DEPS_ROOT)/out
+AUDIO_ONLY    ?= 0
+audio_only     = $(filter 1,$(AUDIO_ONLY))
+OUT           ?= $(DEPS_ROOT)/out$(if $(audio_only),/audio-only)
 PRODUCTS      ?= $(DEPS_ROOT)/products
 # Outside the gclient root. See default_git_cache_path in scripts/common.sh.
 GIT_CACHE_PATH ?= $(abspath $(DEPS_ROOT)/..)/.gclient-git-cache
@@ -72,6 +77,8 @@ ALL_GN_ARGS := $(strip $(EXTRA_GN_ARGS) $(GN_ARGS))
 # Overlay for TARGET. Only Android slices get the variant's args.
 android_variant_overlay = $(if $(and $(filter android-%,$(TARGET)),$(filter audio-only,$(ANDROID_VARIANT))),--overlay android-audio-only,)
 android_variant_check   = $(if $(filter android-%,$(TARGET)),validate-android-variant,)
+# Catalyst links with ld64 (use_lld=false), which has no ThinLTO. Before ALL_GN_ARGS, so a caller can override.
+audio_catalyst_args = $(if $(and $(audio_only),$(filter catalyst-%,$(TARGET))),use_thin_lto=false)
 
 CATALYST_SLICES  := catalyst-arm64 catalyst-x64
 IOS_SLICES       := ios-arm64-device ios-arm64-simulator ios-x64-simulator $(CATALYST_SLICES)
@@ -92,6 +99,8 @@ ANDROID_TEST_OUT := $(WEBRTC_SRC)/out/android_tests$(if $(filter arm64,$(android
 ADB_SERVER ?=
 
 ios_slices      = $(if $(filter 1,$(SKIP_MACCATALYST)),$(filter-out $(CATALYST_SLICES),$(IOS_SLICES)),$(IOS_SLICES))
+# Audio-only stages under OUT, so make combine never sees its WebRTC.xcframework in PRODUCTS.
+package_root    = $(if $(audio_only),$(OUT)/_package,$(PRODUCTS))
 android_slices  = $(if $(ARCHS),$(addprefix android-,$(ARCHS)),$(ANDROID_SLICES))
 windows_slices  = $(if $(ARCHS),$(addprefix windows-,$(ARCHS)),$(WINDOWS_SLICES))
 
@@ -102,7 +111,7 @@ PLATFORM  := $(firstword $(filter $(PLATFORMS),$(MAKECMDGOALS)))
 export DEPS_ROOT WEBRTC_SRC WEBRTC_ROOT WEBRTC_REPO WEBRTC_REVISION WEBRTC_REF
 export TARGET_OS JOBS SHALLOW RUN_HOOKS CONFIG OUT PRODUCTS ARCHS SKIP_LICENSES
 export GN_ARGS EXTRA_GN_ARGS ALL_GN_ARGS GIT_CACHE_PATH CONFIRM BOOTSTRAP_SRC
-export ANDROID_NAMESPACE ANDROID_VARIANT ARCH ADB_SERVER STREAM_ANDROID_IN_DOCKER
+export ANDROID_NAMESPACE ANDROID_VARIANT ARCH ADB_SERVER STREAM_ANDROID_IN_DOCKER AUDIO_ONLY
 
 .DEFAULT_GOAL := help
 
@@ -154,6 +163,7 @@ help:
 	@echo "  SKIP_DEPS=1 skips gclient sync only; build/test/package still run"
 	@echo "  SKIP_LICENSES=1 skips license generation only; lipo/zip still run"
 	@echo "  SKIP_MACCATALYST=1 drops catalyst-arm64 catalyst-x64 from ios"
+	@echo "  AUDIO_ONLY=1 builds the audio-only iOS xcframework (WebRTCAudioOnly: iOS and Catalyst) in OUT/audio-only"
 	@echo "  Apple package commands create XCFramework ZIPs by default (ZIP=0 opts out)"
 	@echo
 	@echo "  make package ios"
@@ -172,9 +182,10 @@ help:
 	@echo "  make build ios GN_ARGS='rtc_use_h264=false' CONFIG=debug"
 	@echo "  make bootstrap CONFIRM=1"
 	@echo "  make build ios SKIP_MACCATALYST=1"
+	@echo "  make package ios AUDIO_ONLY=1"
 	@echo
 	@echo "Also: deps runhooks check clean print-gn-args TARGET=slice"
-	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED SBOM ANDROID_NAMESPACE ANDROID_VARIANT SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST CONFIRM"
+	@echo "Vars: DEPS_ROOT WEBRTC_SRC OUT PRODUCTS GIT_CACHE_PATH CONFIG GN_ARGS JOBS SHALLOW ARCHS ARCH ADB_SERVER ZIP XCFRAMEWORK AAR RENAMED SBOM ANDROID_NAMESPACE ANDROID_VARIANT SKIP_DEPS SKIP_LICENSES SKIP_MACCATALYST AUDIO_ONLY CONFIRM"
 	@echo "OUT defaults to DEPS_ROOT/out (sibling of src)."
 
 check:
@@ -199,7 +210,7 @@ runhooks: require-gclient
 
 print-gn-args: require-layout $(android_variant_check)
 	@test -n "$(TARGET)" || { echo "TARGET is required (slice name)"; exit 1; }
-	@$(SCRIPTS)/gn-gen.sh --print --slice "$(TARGET)" --config "$(CONFIG)" $(android_variant_overlay) --extra "$(ALL_GN_ARGS)"
+	@$(SCRIPTS)/gn-gen.sh --print --slice "$(TARGET)" --config "$(CONFIG)" $(if $(audio_only),--overlay audio-only) $(android_variant_overlay) --extra "$(strip $(audio_catalyst_args) $(ALL_GN_ARGS))"
 
 require-layout:
 	@$(SCRIPTS)/bootstrap.sh --check
@@ -244,7 +255,7 @@ announce:
 	 echo "    out:        $(OUT)"; \
 	 products="$(PRODUCTS)"; \
 	 case "$(PLATFORM)" in \
-	   ios) products="$(PRODUCTS)/ios" ;; \
+	   ios) products="$(package_root)/ios" ;; \
 	   macos) products="$(PRODUCTS)/macos" ;; \
 	 esac; \
 	 echo "    products:   $$products"; \
@@ -253,6 +264,7 @@ announce:
 	 echo "    skip_deps:  $(SKIP_DEPS)"; \
 	 echo "    skip_licenses: $(SKIP_LICENSES)"; \
 	 echo "    skip_maccatalyst: $(SKIP_MACCATALYST)"; \
+	 if [[ "$(AUDIO_ONLY)" == 1 ]]; then echo "    audio_only: 1"; fi; \
 	 if [[ -n "$(ALL_GN_ARGS)" ]]; then echo "    gn_args:    $(ALL_GN_ARGS)"; fi; \
 	 case "$(PLATFORM)" in \
 	   ios) echo "    slices:     $(ios_slices)" ;; \
@@ -297,6 +309,12 @@ announce:
 
 build test package:
 	@test -n "$(PLATFORM)" || { echo "usage: make $@ ios|android|macos|windows"; exit 1; }
+	@if [[ "$(AUDIO_ONLY)" == 1 && ( "$(PLATFORM)" != ios || "$@" == test ) ]]; then \
+	   echo "AUDIO_ONLY=1 supports only: make build|package ios"; exit 1; \
+	 fi
+	@if [[ "$(AUDIO_ONLY)" == 1 ]] && ! grep -q stream_audio_only "$(WEBRTC_SRC)/webrtc.gni" 2>/dev/null; then \
+	   echo "AUDIO_ONLY=1 needs the stream_audio_only GN argument. This checkout (webrtc_ref) lacks the audio-only build (PR #159)."; exit 1; \
+	 fi
 	@set -euo pipefail; \
 	if [[ "$(PLATFORM)" == android && "$$(uname -s)" != Linux && "$(STREAM_ANDROID_IN_DOCKER)" != 1 ]]; then \
 	  if [[ "$@" == test ]]; then \
@@ -362,7 +380,9 @@ gen: require-src $(android_variant_check)
 		--out "$(OUT)/$(TARGET)" \
 		--slice "$(TARGET)" \
 		--config "$(CONFIG)" \
-		$(android_variant_overlay) --extra "$(ALL_GN_ARGS)"
+		$(if $(audio_only),--overlay audio-only) \
+		$(android_variant_overlay) \
+		--extra "$(strip $(audio_catalyst_args) $(ALL_GN_ARGS))"
 
 ninja: require-src
 	@test -n "$(TARGET)" || { echo "TARGET is required (slice name)"; exit 1; }
@@ -397,7 +417,7 @@ package-ios: require-darwin require-src
 	@$(SCRIPTS)/package-apple.sh \
 		--src "$(WEBRTC_SRC)" \
 		--out "$(OUT)" \
-		--products "$(PRODUCTS)/ios" \
+		--products "$(package_root)/ios" \
 		--slices "$(ios_slices)" \
 		$(if $(filter 1,$(ZIP)),--zip,)
 

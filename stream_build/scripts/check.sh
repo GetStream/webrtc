@@ -4,8 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-# make check exports WEBRTC_SRC/DEPS_ROOT. Fixtures must not inherit them.
-unset WEBRTC_SRC DEPS_ROOT WEBRTC_ROOT BOOTSTRAP_SRC
+# make check exports WEBRTC_SRC/DEPS_ROOT/OUT/PRODUCTS/AUDIO_ONLY. Fixtures must not inherit them.
+unset WEBRTC_SRC DEPS_ROOT WEBRTC_ROOT BOOTSTRAP_SRC OUT PRODUCTS AUDIO_ONLY
 
 init_git_tree() {
   local dir="$1"
@@ -63,6 +63,42 @@ text="$("${layout_make[@]}" -s print-gn-args TARGET=ios-arm64-device CONFIG=rele
 printf '%s\n' "$text" | grep -q 'stream_enable_rendering_backend = true'
 printf '%s\n' "$text" | grep -q 'target_os = "ios"'
 printf '%s\n' "$text" | grep -q 'is_debug = false'
+! printf '%s\n' "$text" | grep -q 'stream_audio_only'
+
+audio_only="$("${layout_make[@]}" -s print-gn-args TARGET=ios-arm64-device AUDIO_ONLY=1)"
+printf '%s\n' "$audio_only" | grep -q 'stream_audio_only = true'
+printf '%s\n' "$audio_only" | grep -qx 'stream_enable_rendering_backend = false'
+# Catalyst links with ld64 (use_lld=false), which cannot do ThinLTO: audio-only turns it off, the regular slice is untouched.
+audio_catalyst="$("${layout_make[@]}" -s print-gn-args TARGET=catalyst-arm64 AUDIO_ONLY=1)"
+printf '%s\n' "$audio_catalyst" | grep -q 'use_lld = false'
+# The overlay sets it true; the Catalyst override after it must win.
+[[ "$(printf '%s\n' "$audio_catalyst" | grep 'use_thin_lto' | tail -n 1)" == 'use_thin_lto = false' ]] || { echo "catalyst audio-only must end with use_thin_lto = false" >&2; exit 1; }
+[[ "$("${layout_make[@]}" -s print-gn-args TARGET=catalyst-arm64)" != *use_thin_lto* ]]
+printf '%s\n' "$audio_only" | grep -qx 'use_thin_lto = true'
+audio_ios_plan="$("${layout_make[@]}" -n package-ios AUDIO_ONLY=1)"
+# Audio-only stages under out/audio-only/_package, never under PRODUCTS, and keeps the unrenamed name.
+[[ "$audio_ios_plan" == *'/out/audio-only/_package/ios'* && "$audio_ios_plan" != *'/products/'* ]]
+[[ "$audio_ios_plan" != *WebRTCAudioOnly* ]]
+audio_ios_gen="$("${layout_make[@]}" -n gen TARGET=catalyst-x64 AUDIO_ONLY=1)"
+[[ "$audio_ios_gen" == *'--overlay audio-only'* && "$audio_ios_gen" == *'/out/audio-only/catalyst-x64'* ]]
+audio_catalyst_gen="$("${layout_make[@]}" -n gen TARGET=catalyst-x64 AUDIO_ONLY=1)"
+[[ "$audio_catalyst_gen" == *'use_thin_lto=false'* ]]
+[[ "$("${layout_make[@]}" -n gen TARGET=ios-arm64-device)" != *'overlay audio-only'* ]]
+audio_only_bad="$("${layout_make[@]}" build windows AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only: make build|package ios'
+audio_only_bad="$("${layout_make[@]}" test ios AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only'
+audio_only_bad="$("${layout_make[@]}" build macos AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'AUDIO_ONLY=1 supports only: make build|package ios'
+# A webrtc_ref without stream_audio_only (PR #159) fails early and clearly.
+audio_only_bad="$("${layout_make[@]}" build ios AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'lacks the audio-only build (PR #159)'
+audio_only_bad="$("${layout_make[@]}" package ios AUDIO_ONLY=1 2>&1 || true)"
+printf '%s\n' "$audio_only_bad" | grep -q 'lacks the audio-only build (PR #159)'
+printf 'declare_args() { stream_audio_only = false }\n' > "$layout/src/webrtc.gni"
+audio_only_ok="$("${layout_make[@]}" build ios AUDIO_ONLY=1 2>&1 || true)"
+[[ "$audio_only_ok" != *'lacks the audio-only build'* ]]
+rm -f "$layout/src/webrtc.gni"
 
 debug="$("${layout_make[@]}" -s print-gn-args TARGET=macos-arm64 CONFIG=debug GN_ARGS='rtc_use_h264=false')"
 printf '%s\n' "$debug" | grep -q 'is_debug = true'
@@ -139,6 +175,14 @@ printf '%s\n' "$ios_skip" | grep -q 'skip_maccatalyst: 1'
 printf '%s\n' "$ios_skip" | grep 'slices:' | grep -q 'ios-arm64-device'
 ! printf '%s\n' "$ios_skip" | grep 'slices:' | grep -q 'catalyst'
 
+audio_banner="$(make --no-print-directory announce VERB=build PLATFORM=ios AUDIO_ONLY=1)"
+printf '%s\n' "$audio_banner" | grep 'out:' | grep -q '/out/audio-only'
+printf '%s\n' "$audio_banner" | grep 'slices:' | grep -q 'ios-x64-simulator'
+printf '%s\n' "$audio_banner" | grep 'slices:' | grep -q 'catalyst-arm64'
+printf '%s\n' "$audio_banner" | grep 'slices:' | grep -q 'catalyst-x64'
+audio_skip="$(make --no-print-directory announce VERB=build PLATFORM=ios AUDIO_ONLY=1 SKIP_MACCATALYST=1)"
+[[ "$(printf '%s\n' "$audio_skip" | grep 'slices:')" != *catalyst* ]]
+
 macos_banner="$(make --no-print-directory announce VERB=package PLATFORM=macos SKIP_MACCATALYST=1)"
 printf '%s\n' "$macos_banner" | grep -q '/macos$'
 printf '%s\n' "$macos_banner" | grep 'slices:' | grep -q 'macos-arm64'
@@ -185,7 +229,17 @@ make rename apple XCFRAMEWORK="$rename_src" RENAMED="$rename_out" \
 grep -q 'StreamWebRTC' "$rename_out/StreamWebRTC.xcframework/ios-arm64/StreamWebRTC.framework/Modules/module.modulemap"
 grep -q 'import <StreamWebRTC' "$rename_out/StreamWebRTC.xcframework/ios-arm64/StreamWebRTC.framework/Headers/StreamWebRTC.h"
 ! grep -q 'import <WebRTC' "$rename_out/StreamWebRTC.xcframework/ios-arm64/StreamWebRTC.framework/Headers/StreamWebRTC.h"
-rm -rf "$rename_root" "$rename_out"
+
+mkdir -p "$rename_root/WebRTC.dSYMs/ios-device/WebRTC.framework.dSYM/Contents/Resources/DWARF"
+printf 'stub\n' > "$rename_root/WebRTC.dSYMs/ios-device/WebRTC.framework.dSYM/Contents/Resources/DWARF/WebRTC"
+audio_out="$(mktemp -d)"
+for kind in xcframework dSYMs; do
+  "$ROOT/scripts/rename-apple.sh" --src "$rename_root/WebRTC.$kind" --dest "$audio_out" --new WebRTCAudioOnly
+done
+[[ -d "$audio_out/WebRTCAudioOnly.xcframework/ios-arm64/WebRTCAudioOnly.framework" ]]
+grep -q 'import <WebRTCAudioOnly/' "$audio_out/WebRTCAudioOnly.xcframework/ios-arm64/WebRTCAudioOnly.framework/Headers/WebRTCAudioOnly.h"
+[[ -f "$audio_out/WebRTCAudioOnly.dSYMs/ios-device/WebRTCAudioOnly.framework.dSYM/Contents/Resources/DWARF/WebRTCAudioOnly" ]]
+rm -rf "$rename_root" "$rename_out" "$audio_out"
 
 aar_dir="$(mktemp -d)"
 printf 'aar-stub\n' > "$aar_dir/libwebrtc.aar"
@@ -624,6 +678,53 @@ grep -q 'pack members:' "$gha/actions/artifact-put/action.yml"
 grep -q 'cache_key: webrtc-cache' "$gha/workflows/_make.yml"
 grep -q 'products/ios/WebRTC.xcframework.zip' "$gha/workflows/_make.yml"
 grep -q 'products/macos/WebRTC.xcframework.zip' "$gha/workflows/_make.yml"
+grep -q 'run_tests' "$gha/workflows/_make.yml"
+# audio_only builds ios (with Catalyst), then package renames it.
+if grep -rqE 'inputs\.ios_audio_only|^ +ios_audio_only:' "$gha/workflows"; then
+  echo "the audio-only input is audio_only, not ios_audio_only" >&2
+  exit 1
+fi
+for wf in build package release; do
+  grep -q '^      audio_only:$' "$gha/workflows/$wf.yml"
+  grep -q 'audio_only: ${{ inputs.audio_only }}' "$gha/workflows/$wf.yml"
+  grep -q 'WebRTCAudioOnly: iOS and Catalyst' "$gha/workflows/$wf.yml"
+done
+grep -q 'out/audio-only/_package/ios/WebRTC.xcframework.zip' "$gha/workflows/_make.yml"
+grep -q 'name: audio-only-products-ios$' "$gha/workflows/_make.yml"
+! grep -q 'macos-audio-only' "$gha/workflows/_make.yml"
+grep -q 'needs: \[plan, build_ios, build_ios_audio_only, build_macos, build_android, build_windows\]' "$gha/workflows/_make.yml"
+grep -q '(inputs.ios || inputs.macos || inputs.audio_only) && fromJSON' "$gha/workflows/_make.yml"
+# The regular products-* download cannot match the audio-only artifacts, nor the other way round.
+if grep -q 'name: products-.*audio-only' "$gha/workflows/_make.yml"; then
+  echo "audio-only artifacts must not match the products-* download" >&2
+  exit 1
+fi
+grep -q 'name: audio-only-products-ios$' "$gha/workflows/_make.yml"
+grep -q -- '--new WebRTCAudioOnly' "$gha/workflows/_make.yml"
+# The audio-only job pulls the audio-only build cache and never pushes.
+job_text="$(sed -n "/^  build_ios_audio_only:/,/^  build_[a-z_]*:\$/p" "$gha/workflows/_make.yml" | sed '$d')"
+[[ "$job_text" == *'kind: audio-only'* ]]
+[[ "$job_text" == *'pull-build-cache'* ]]
+[[ "$job_text" != *'push-build-cache'* ]]
+[[ "$job_text" == *'CONFIG: release'* ]]
+[[ "$job_text" == *'AUDIO_ONLY: "1"'* ]]
+if grep -q 'push-build-cache' "$gha/workflows/_make.yml"; then
+  echo "a release must not push a build cache" >&2
+  exit 1
+fi
+# A release that builds only some products fills in the rest from the latest same major.minor release.
+fill_text="$(sed -n '/^  github_release:/,/^  trigger_downstream_releases:/p' "$gha/workflows/_make.yml")"
+[[ "$fill_text" == *'id: fill'* ]]
+[[ "$fill_text" == *'sort -V'* ]]
+[[ "$fill_text" == *'--dir fill-assets'* ]]
+[[ "$fill_text" == *'assets=(release-assets/* fill-assets/*)'* ]]
+[[ "$fill_text" == *'No earlier release of ${major_minor}.x'* ]]
+[[ "$fill_text" == *'trigger_swift: ${{ steps.fill.outputs.trigger_swift }}'* ]]
+[[ "$fill_text" == *'trigger_android: ${{ steps.fill.outputs.trigger_android }}'* ]]
+# Copies keep their own attestations: the attest steps read release-assets only.
+[[ "$(printf '%s\n' "$fill_text" | grep 'subject-path')" != *fill-assets* ]]
+grep -q "needs.github_release.outputs.trigger_swift == 'true'" "$gha/workflows/_make.yml"
+grep -q "needs.github_release.outputs.trigger_android == 'true'" "$gha/workflows/_make.yml"
 
 if grep -qE 'make rename |final-(apple|android)-renamed|StreamWebRTC\.xcframework|libwebrtc-renamed\.aar' \
   "$gha/workflows/_make.yml"; then
@@ -1006,7 +1107,7 @@ grep -q "github.event.pull_request.head.sha" "$gha/workflows/test.yml"
 grep -q 'name: Build Android$' "$gha/workflows/_make.yml"
 ! grep -q 'name: Build Android (${{' "$gha/workflows/_make.yml"
 grep -q 'name: Test Android' "$gha/workflows/_make.yml"
-grep -q "(inputs.mode == 'test' || inputs.mode == 'release') && inputs.android" "$gha/workflows/_make.yml"
+grep -q "(inputs.mode == 'test' || (inputs.mode == 'release' && inputs.run_tests)) && inputs.android" "$gha/workflows/_make.yml"
 grep -q 'needs: \[plan, test_ios, test_macos, test_android, test_windows\]' "$gha/workflows/_make.yml"
 grep -q 'Release is blocked: Android tests' "$gha/workflows/_make.yml"
 grep -q 'make test android' "$gha/workflows/_make.yml"
@@ -1137,7 +1238,7 @@ grep -q 'ghcr.io/getstream/webrtc-tools-' "$gha/actions/restore-tools/action.yml
 grep -q 'restore-tools' "$gha/actions/restore-tree/action.yml"
 grep -q 'build-android) platform=android' "$gha/actions/restore-tree/action.yml"
 grep -q 'dirname "$GITHUB_WORKSPACE"' "$gha/actions/restore-git-cache/action.yml"
-grep -q 'oras-project/setup-oras@v2$' "$gha/actions/restore-git-cache/action.yml"
+grep -Eq 'oras-project/setup-oras@[0-9a-f]{40} # v2' "$gha/actions/restore-git-cache/action.yml"
 grep -q 'packages: read' "$gha/workflows/build.yml"
 grep -q 'packages: read' "$gha/workflows/test.yml"
 ! grep -q 'ORAS_SHA256' "$cache_wf"
@@ -1187,6 +1288,29 @@ if "$cache_sh" build-image-for ios release test >/dev/null; then
   echo "expected release test cache to be rejected" >&2
   exit 1
 fi
+# The audio-only build cache has its own images and members, apart from production.
+[[ "$("$cache_sh" build-image-for ios release audio-only)" == "ghcr.io/getstream/webrtc-build-cache-release-ios-audio-only" ]]
+[[ "$("$cache_sh" build-members-for ios audio-only)" == "out/audio-only/ios-* out/audio-only/catalyst-*" ]]
+for bad in "android release audio-only" "macos release audio-only" "ios debug audio-only"; do
+  # shellcheck disable=SC2086
+  if "$cache_sh" build-image-for $bad >/dev/null 2>&1; then
+    echo "expected build-image-for $bad to be rejected" >&2
+    exit 1
+  fi
+done
+for bad in android macos; do
+  if "$cache_sh" build-members-for "$bad" audio-only >/dev/null 2>&1; then
+    echo "expected the $bad audio-only build cache to be rejected" >&2
+    exit 1
+  fi
+done
+build_root="$(mktemp -d)"
+mkdir -p "$build_root/out/audio-only/ios-arm64-device" "$build_root/out/ios-arm64-device"
+printf 'a' > "$build_root/out/audio-only/ios-arm64-device/obj.o"
+printf 'p' > "$build_root/out/ios-arm64-device/obj.o"
+[[ "$(ARCHIVE_ROOT="$build_root" ARCHIVE_MEMBERS="$("$cache_sh" build-members-for ios production)" "$cache_sh" list-members)" == 'out/ios-arm64-device' ]]
+[[ "$(ARCHIVE_ROOT="$build_root" ARCHIVE_MEMBERS="$("$cache_sh" build-members-for ios audio-only)" "$cache_sh" list-members)" == 'out/audio-only/ios-arm64-device' ]]
+rm -rf "$build_root"
 build_root="$(mktemp -d)"
 mkdir -p "$build_root/out/ios-arm64-device" "$build_root/out/catalyst-arm64"
 printf 'o' > "$build_root/out/ios-arm64-device/obj.o"
@@ -1208,6 +1332,10 @@ grep -q 'default: production' "$build_wf"
 grep -q '"kind": "test"' "$build_wf"
 grep -q '"configuration": "debug", "kind": "test"' "$build_wf"
 grep -q 'webrtc-test-cache-' "$build_wf"
+# Production with release also builds the audio-only variant for ios, when the ref has it.
+grep -q '"kind": "audio-only"' "$build_wf"
+grep -q 'stream_audio_only' "$build_wf"
+grep -q 'AUDIO_ONLY=1 make build' "$build_wf"
 ! grep -q 'release-test' "$build_wf"
 grep -q 'uses: \./publisher/\.github/actions/push-build-cache' "$build_wf"
 grep -q 'uses: \./publisher/\.github/actions/pull-build-cache' "$build_wf"

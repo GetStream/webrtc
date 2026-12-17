@@ -123,13 +123,15 @@
 - (instancetype)initWithAudioDevice:(nullable id<RTC_OBJC_TYPE(RTCAudioDevice)>)audioDevice
               audioProcessingModule:
                   (nullable id<RTC_OBJC_TYPE(RTCAudioProcessingModule)>)audioProcessingModule {
-  webrtc::scoped_refptr<webrtc::AudioProcessing> audio_processing;
   if ([audioProcessingModule
           isKindOfClass:[RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) class]]) {
     _defaultAudioProcessingModule =
         (RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) *)audioProcessingModule;
-    audio_processing = _defaultAudioProcessingModule.nativeAudioProcessingModule;
+  } else {
+    _defaultAudioProcessingModule = [[RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) alloc] init];
   }
+  webrtc::scoped_refptr<webrtc::AudioProcessing> audio_processing =
+      _defaultAudioProcessingModule.nativeAudioProcessingModule;
   webrtc::scoped_refptr<webrtc::AudioDeviceModule> audio_device_module;
   if (audioDevice) {
     // The environment must be passed: with the device alone this call resolves

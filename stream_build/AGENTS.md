@@ -59,6 +59,37 @@ then packages `libwebrtc-repackaged.aar`. The WebRTC GitHub release keeps
 stream-video-android-webrtc. `make rename` remains an optional local command;
 the workflows do not call it.
 
+## Audio-only Apple build
+
+`make build|package ios AUDIO_ONLY=1` builds the audio-only framework
+(`stream_audio_only`; GN overlay `gn/audio-only.args`) with the regular iOS
+slices: device, simulator and Catalyst (`SKIP_MACCATALYST=1` drops Catalyst).
+macOS is not part of it yet: `mac_framework_objc` ignores `stream_audio_only`,
+so `AUDIO_ONLY=1` refuses `macos`. It builds in `$(OUT)/audio-only` and has no
+tests. It fails early when `$(WEBRTC_SRC)/webrtc.gni` has no `stream_audio_only`
+(a webrtc_ref from before PR #159). The overlay turns on ThinLTO, which needs
+lld. The Catalyst slices link with ld64 (`use_lld=false` in `gn/slices.tsv`), so
+the Makefile (`audio_catalyst_args`) adds `use_thin_lto=false` for them, for
+`AUDIO_ONLY=1` only. The regular `args.gn` is unchanged.
+
+GN fixes the framework name to `WebRTC`, so `package` leaves the products under
+their regular names in `$(OUT)/audio-only/_package/ios` (never under
+`$(PRODUCTS)`, so a plain `make combine` cannot see them). The `package` CI job
+renames them with `rename-apple.sh --new WebRTCAudioOnly` (the xcframework and
+the dSYMs) and zips `WebRTCAudioOnly.xcframework.zip` and
+`WebRTCAudioOnly.dSYMs.zip`. The CI job `build_ios_audio_only` always uses
+`CONFIG=release`. It pulls the build cache
+`webrtc-build-cache-release-ios-audio-only` (members `out/audio-only/<slice>`),
+which only Update WebRTC Build Cache pushes, so a release never waits on an
+upload. Release attaches both ZIPs and
+`webrtc-apple-audio-only.cdx.json`.
+
+A release that builds only some products copies the others from the latest
+non-draft, non-pre-release release of the same major.minor (the `github_release`
+job, `fill` step; it warns and publishes partially when there is none). The
+copies are not attested again. The downstream triggers follow the files the
+release holds: `WebRTC.xcframework.zip` triggers Swift, `libwebrtc.aar` Android.
+
 `make sbom` writes a CycloneDX 1.6 SBOM of the third-party code a build links
 (`SBOM=path`, default `$(PRODUCTS)/sbom-<platform>.cdx.json`). It asks
 `gn desc` for the deps of the targets `generate_licenses.py` uses, drops
@@ -76,6 +107,7 @@ version, so they survive promote-release.
 
 - `Makefile` — verb + platform dispatch
 - `gn/common.args` — Stream policy GN args
+- `gn/audio-only.args` — overlay for `AUDIO_ONLY=1`
 - `gn/slices.tsv` — slice → ninja target + GN overlay
 - `scripts/bootstrap.sh` — wrap this checkout as Chromium `webrtc/src`
 - `webrtc.mk` — catch-all parent `webrtc/Makefile` template (copied if missing)
@@ -83,7 +115,7 @@ version, so they survive promote-release.
 - `scripts/gn-gen.sh` — args.gn + gn gen
 - `scripts/package-apple.sh` — lipo + create-xcframework + separate dSYM archive
 - `scripts/combine-apple.sh` — discover platform xcframeworks and merge
-- `scripts/rename-apple.sh` — copy WebRTC.xcframework → StreamWebRTC
+- `scripts/rename-apple.sh` — copy WebRTC.xcframework (or WebRTC.dSYMs) → StreamWebRTC (`--new NAME` picks another)
 - `scripts/rename-android.sh` — copy libwebrtc.aar into PRODUCTS/renamed/
 - `scripts/rewrite-android-namespace.sh` — rewrite org.webrtc to io.getstream.webrtc before the Android build
 - `scripts/package-android.sh` — zip libwebrtc.aar or libwebrtc-repackaged.aar
