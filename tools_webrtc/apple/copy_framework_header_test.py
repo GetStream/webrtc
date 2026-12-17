@@ -65,6 +65,13 @@ class TestCopyFramework(unittest.TestCase):
                         True)
     with self.assertRaises(ValueError):
       _ResolveAudioOnly(['#if !defined(STREAM_AUDIO_ONLY)'], True)
+    with self.assertRaises(ValueError):
+      _ResolveAudioOnly(['#if !defined(STREAM_AUDIO_ONLY) && FOO', '#endif'],
+                        True)
+    self.assertEqual(
+        _ResolveAudioOnly(
+            ['#if defined(STREAM_AUDIO_ONLY)  // Audio only.', 'a', '#endif'],
+            True), ['a'])
 
 
 if __name__ == '__main__':
