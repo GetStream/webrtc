@@ -12,6 +12,7 @@
 #import <os/lock.h>
 
 #import "RTCCameraVideoCapturer.h"
+#import "RTCCameraVideoCapturerRotation.h"
 #import "base/RTCLogging.h"
 #import "base/RTCVideoFrameBuffer.h"
 #import "components/video_frame_buffer/RTCCVPixelBuffer.h"
@@ -37,6 +38,8 @@ const int64_t kNanosecondsPerSecond = 1000000000;
 ()<AVCaptureVideoDataOutputSampleBufferDelegate> @property(nonatomic, readonly)
     dispatch_queue_t frameQueue;
 @property(nonatomic, strong) AVCaptureDevice *currentDevice;
+// Written on the capture session queue, read on the frame queue.
+@property(atomic, strong, nullable) id rotationCoordinator;
 @property(nonatomic, assign) BOOL hasRetriedOnFatalError;
 @property(nonatomic, assign) BOOL isRunning;
 // Will the session be running once all asynchronous operations have been
@@ -241,6 +244,8 @@ static NSUInteger _sharedMultiCamSessionCount = 0;
                         self.willBeRunning = NO;
                         return;
                       }
+                      self.rotationCoordinator =
+                          RTCCameraRotationCoordinatorCreate(device);
                       [self reconfigureCaptureSessionInput];
                       [self updateDeviceCaptureFormat:format fps:fps];
                       [self updateVideoDataOutputPixelFormat:format];
@@ -279,6 +284,7 @@ static NSUInteger _sharedMultiCamSessionCount = 0;
                         }
                       }
                       self.currentDevice = nil;
+                      self.rotationCoordinator = nil;
 
                       [self stopRunning];
 
@@ -366,6 +372,8 @@ static NSUInteger _sharedMultiCamSessionCount = 0;
   // No rotation on Mac.
   _rotation = RTC_OBJC_TYPE(RTCVideoRotation_0);
 #endif
+  _rotation = RTCCameraRotationForFrame(
+      self.rotationCoordinator, connection, _rotation);
 
   RTC_OBJC_TYPE(RTCCVPixelBuffer) *rtcPixelBuffer =
       [[RTC_OBJC_TYPE(RTCCVPixelBuffer) alloc] initWithPixelBuffer:pixelBuffer];
