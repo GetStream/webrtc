@@ -1100,7 +1100,10 @@ jobs:
                 for group in "${wanted[@]}"; do
                   read -r -a files <<<"${group}"
                   # Primary first, so a group the base lacks stays out.
-                  grep -Fxq -- "${files[0]}" <<<"${base_assets}" || continue
+                  if ! grep -Fxq -- "${files[0]}" <<<"${base_assets}"; then
+                    echo "::warning::${base} has no ${files[0]} to copy. The release goes out without it."
+                    continue
+                  fi
                   for name in "${files[@]}"; do
                     have "${name}" && continue
                     grep -Fxq -- "${name}" <<<"${base_assets}" || continue
@@ -1117,9 +1120,9 @@ jobs:
               echo "::warning::Cannot read major.minor from ${RELEASE_VERSION}. Publishing only what this run built."
             fi
           fi
-          # Downstream releases follow the files the release ends up with.
+          # Downstream releases follow the files this run adds to the release
+          # (built or copied), not ones an earlier run already attached.
           final="$(
-            printf '%s\n' "${attached}"
             for file in release-assets/* fill-assets/*; do basename "${file}"; done
           )"
           trigger() {

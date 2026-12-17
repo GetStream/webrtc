@@ -71,7 +71,8 @@ printf '%s\n' "$audio_only" | grep -qx 'stream_enable_rendering_backend = false'
 # Catalyst links with ld64 (use_lld=false), which cannot do ThinLTO: audio-only turns it off, the regular slice is untouched.
 audio_catalyst="$("${layout_make[@]}" -s print-gn-args TARGET=catalyst-arm64 AUDIO_ONLY=1)"
 printf '%s\n' "$audio_catalyst" | grep -q 'use_lld = false'
-[[ "$(printf '%s\n' "$audio_catalyst" | grep 'use_thin_lto')" == 'use_thin_lto = false' ]]
+# The overlay sets it true; the Catalyst override after it must win.
+[[ "$(printf '%s\n' "$audio_catalyst" | grep 'use_thin_lto' | tail -n 1)" == 'use_thin_lto = false' ]] || { echo "catalyst audio-only must end with use_thin_lto = false" >&2; exit 1; }
 [[ "$("${layout_make[@]}" -s print-gn-args TARGET=catalyst-arm64)" != *use_thin_lto* ]]
 printf '%s\n' "$audio_only" | grep -qx 'use_thin_lto = true'
 audio_ios_plan="$("${layout_make[@]}" -n package-ios AUDIO_ONLY=1)"
