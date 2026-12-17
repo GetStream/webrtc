@@ -16,7 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class RTC_OBJC_TYPE(RTCAudioTrack);
 @class RTC_OBJC_TYPE(RTCPeerConnectionFactory);
+#if !defined(STREAM_AUDIO_ONLY)
 @class RTC_OBJC_TYPE(RTCVideoTrack);
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 RTC_OBJC_EXPORT
 @interface RTC_OBJC_TYPE (RTCMediaStream) : NSObject
@@ -24,9 +26,11 @@ RTC_OBJC_EXPORT
 /** The audio tracks in this stream. */
 @property(nonatomic, strong, readonly) NSArray<RTC_OBJC_TYPE(RTCAudioTrack) *> *audioTracks;
 
+#if !defined(STREAM_AUDIO_ONLY)
 /** The video tracks in this stream. */
 @property(nonatomic, strong, readonly)
     NSArray<RTC_OBJC_TYPE(RTCVideoTrack) *> *videoTracks;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 /** An identifier for this media stream. */
 @property(nonatomic, readonly) NSString *streamId;
@@ -36,14 +40,18 @@ RTC_OBJC_EXPORT
 /** Adds the given audio track to this media stream. */
 - (void)addAudioTrack:(RTC_OBJC_TYPE(RTCAudioTrack) *)audioTrack;
 
+#if !defined(STREAM_AUDIO_ONLY)
 /** Adds the given video track to this media stream. */
 - (void)addVideoTrack:(RTC_OBJC_TYPE(RTCVideoTrack) *)videoTrack;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 /** Removes the given audio track to this media stream. */
 - (void)removeAudioTrack:(RTC_OBJC_TYPE(RTCAudioTrack) *)audioTrack;
 
+#if !defined(STREAM_AUDIO_ONLY)
 /** Removes the given video track to this media stream. */
 - (void)removeVideoTrack:(RTC_OBJC_TYPE(RTCVideoTrack) *)videoTrack;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 @end
 

@@ -22,8 +22,10 @@ NS_ASSUME_NONNULL_BEGIN
 @class RTC_OBJC_TYPE(RTCMediaConstraints);
 @class RTC_OBJC_TYPE(RTCMediaStream);
 @class RTC_OBJC_TYPE(RTCPeerConnection);
+#if !defined(STREAM_AUDIO_ONLY)
 @class RTC_OBJC_TYPE(RTCVideoSource);
 @class RTC_OBJC_TYPE(RTCVideoTrack);
+#endif
 @class RTC_OBJC_TYPE(RTCPeerConnectionFactoryOptions);
 @class RTC_OBJC_TYPE(RTCAudioDeviceModule);
 @class RTC_OBJC_TYPE(RTCRtpCapabilities);
@@ -32,10 +34,12 @@ typedef NS_ENUM(NSInteger, RTC_OBJC_TYPE(RTCRtpMediaType));
 
 @protocol RTC_OBJC_TYPE
 (RTCPeerConnectionDelegate);
+#if !defined(STREAM_AUDIO_ONLY)
 @protocol RTC_OBJC_TYPE
 (RTCVideoDecoderFactory);
 @protocol RTC_OBJC_TYPE
 (RTCVideoEncoderFactory);
+#endif
 @protocol RTC_OBJC_TYPE
 (RTCSSLCertificateVerifier);
 @protocol RTC_OBJC_TYPE
@@ -51,6 +55,25 @@ RTC_OBJC_EXPORT
  * RTCPeerConnectionFactory+Stream.h when included in the built framework.
  */
 
+#if defined(STREAM_AUDIO_ONLY)
+/* Initialize object with the default ADM */
+- (instancetype)init;
+
+/* Initialize object with an injectable ADM */
+- (instancetype)initWithAudioDevice:(nullable id<RTC_OBJC_TYPE(RTCAudioDevice)>)audioDevice;
+
+/* Initialize object with an injectable ADM and an audio processing module */
+- (instancetype)initWithAudioDevice:(nullable id<RTC_OBJC_TYPE(RTCAudioDevice)>)audioDevice
+              audioProcessingModule:
+                  (nullable id<RTC_OBJC_TYPE(RTCAudioProcessingModule)>)audioProcessingModule;
+
+/* Initialize object with bypass voice processing */
+- (instancetype)
+    initWithAudioDeviceModuleType:(RTC_OBJC_TYPE(RTCAudioDeviceModuleType))audioDeviceModuleType
+            bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
+            audioProcessingModule:
+                (nullable id<RTC_OBJC_TYPE(RTCAudioProcessingModule)>)audioProcessingModule;
+#else
 /* Initialize object with default H264 video encoder/decoder factories and default ADM */
 - (instancetype)init;
 
@@ -73,6 +96,7 @@ RTC_OBJC_EXPORT
                    decoderFactory:(nullable id<RTC_OBJC_TYPE(RTCVideoDecoderFactory)>)decoderFactory
             audioProcessingModule:
                 (nullable id<RTC_OBJC_TYPE(RTCAudioProcessingModule)>)audioProcessingModule;
+#endif  // defined(STREAM_AUDIO_ONLY)
 
 @property(nonatomic, readonly) RTC_OBJC_TYPE(RTCAudioDeviceModule) *audioDeviceModule;
 
@@ -101,6 +125,7 @@ RTC_OBJC_EXPORT
 - (RTC_OBJC_TYPE(RTCAudioTrack) *)audioTrackWithSource:(RTC_OBJC_TYPE(RTCAudioSource) *)source
                                                trackId:(NSString *)trackId;
 
+#if !defined(STREAM_AUDIO_ONLY)
 /** Initialize a generic RTCVideoSource. The RTCVideoSource should be
  * passed to a RTCVideoCapturer implementation, e.g.
  * RTCCameraVideoCapturer, in order to produce frames.
@@ -117,6 +142,7 @@ RTC_OBJC_EXPORT
 /** Initialize an RTCVideoTrack with a source and an id. */
 - (RTC_OBJC_TYPE(RTCVideoTrack) *)videoTrackWithSource:(RTC_OBJC_TYPE(RTCVideoSource) *)source
                                                trackId:(NSString *)trackId;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 /** Initialize an RTCMediaStream with an id. */
 - (RTC_OBJC_TYPE(RTCMediaStream) *)mediaStreamWithStreamId:(NSString *)streamId;

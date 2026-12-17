@@ -872,6 +872,12 @@ RTCErrorOr<scoped_refptr<RtpSenderInterface>> PeerConnection::AddTrack(
     return RTC_LOG_ERROR(RTCError(RTCErrorType::INVALID_PARAMETER)
                          << "Track has invalid kind: " << track->kind());
   }
+#if defined(STREAM_AUDIO_ONLY)
+  if (track->kind() == MediaStreamTrackInterface::kVideoKind) {
+    return RTC_LOG_ERROR(RTCError(RTCErrorType::UNSUPPORTED_OPERATION)
+                         << "Video is not supported in an audio-only build");
+  }
+#endif
   if (IsClosed()) {
     return RTC_LOG_ERROR(RTCError(RTCErrorType::INVALID_STATE)
                          << "PeerConnection is closed.");
@@ -1032,6 +1038,12 @@ PeerConnection::AddTransceiver(MediaType media_type,
   }
   RTC_DCHECK(
       (media_type == MediaType::AUDIO || media_type == MediaType::VIDEO));
+#if defined(STREAM_AUDIO_ONLY)
+  if (media_type == MediaType::VIDEO) {
+    return RTC_LOG_ERROR(RTCError(RTCErrorType::UNSUPPORTED_OPERATION)
+                         << "Video is not supported in an audio-only build");
+  }
+#endif
   if (track) {
     RTC_DCHECK_EQ(media_type,
                   (track->kind() == MediaStreamTrackInterface::kAudioKind
@@ -1222,6 +1234,7 @@ scoped_refptr<RtpSenderInterface> PeerConnection::CreateSender(
         signaling_thread(), audio_sender);
     rtp_manager()->GetAudioTransceiver()->internal()->AddSenderPlanB(
         new_sender);
+#if !defined(STREAM_AUDIO_ONLY)
   } else if (kind == MediaStreamTrackInterface::kVideoKind) {
     auto video_sender = VideoRtpSender::Create(
         env_, signaling_thread(), worker_thread(), CreateRandomUuid(), nullptr,
@@ -1234,6 +1247,7 @@ scoped_refptr<RtpSenderInterface> PeerConnection::CreateSender(
         signaling_thread(), video_sender);
     rtp_manager()->GetVideoTransceiver()->internal()->AddSenderPlanB(
         new_sender);
+#endif  // !defined(STREAM_AUDIO_ONLY)
   } else {
     RTC_LOG(LS_ERROR) << "CreateSender called with invalid kind: " << kind;
   }
@@ -1288,6 +1302,10 @@ bool PeerConnection::GetStats(StatsObserver* observer,
     RTC_LOG(LS_ERROR) << "Legacy GetStats - observer is NULL.";
     return false;
   }
+#if defined(STREAM_AUDIO_ONLY)
+  // Legacy stats are not collected: use GetStats(RTCStatsCollectorCallback*).
+  return false;
+#else
   RTC_LOG_THREAD_BLOCK_COUNT();
 
   legacy_stats_->UpdateStats(level);
@@ -1304,6 +1322,7 @@ bool PeerConnection::GetStats(StatsObserver* observer,
   message_handler_.PostGetStats(observer, legacy_stats_.get(), track);
 
   return true;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void PeerConnection::GetStats(RTCStatsCollectorCallback* callback) {
@@ -1438,6 +1457,11 @@ PeerConnection::CreateDataChannelOrError(const std::string& label,
         << "CreateDataChannelOrError: PeerConnection is closed.");
   }
 
+#if defined(STREAM_AUDIO_ONLY)
+  return RTC_LOG_ERROR(RTCError(RTCErrorType::UNSUPPORTED_OPERATION)
+                       << "Data channels are not supported in an audio-only "
+                          "build");
+#else
   bool first_datachannel = !data_channel_controller_.HasUsedDataChannels();
 
   InternalDataChannelInit internal_config;
@@ -1471,6 +1495,7 @@ PeerConnection::CreateDataChannelOrError(const std::string& label,
   }
   NoteUsageEvent(UsageEvent::DATA_ADDED);
   return channel;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void PeerConnection::RestartIce() {
@@ -1486,13 +1511,26 @@ void PeerConnection::RestartIce() {
 void PeerConnection::CreateOffer(CreateSessionDescriptionObserver* observer,
                                  const RTCOfferAnswerOptions& options) {
   RTC_DCHECK_RUN_ON(signaling_thread());
+#if defined(STREAM_AUDIO_ONLY)
+  // There is no video engine: never offer to receive video.
+  RTCOfferAnswerOptions audio_only_options = options;
+  audio_only_options.offer_to_receive_video = 0;
+  sdp_handler_->CreateOffer(observer, audio_only_options);
+#else
   sdp_handler_->CreateOffer(observer, options);
+#endif
 }
 
 void PeerConnection::CreateAnswer(CreateSessionDescriptionObserver* observer,
                                   const RTCOfferAnswerOptions& options) {
   RTC_DCHECK_RUN_ON(signaling_thread());
+#if defined(STREAM_AUDIO_ONLY)
+  RTCOfferAnswerOptions audio_only_options = options;
+  audio_only_options.offer_to_receive_video = 0;
+  sdp_handler_->CreateAnswer(observer, audio_only_options);
+#else
   sdp_handler_->CreateAnswer(observer, options);
+#endif
 }
 
 void PeerConnection::SetLocalDescription(

@@ -15,25 +15,30 @@
 #include <utility>
 #include <vector>
 
-#include "api/audio_codecs/L16/audio_encoder_L16.h"
 #include "api/audio_codecs/audio_codec_pair_id.h"
 #include "api/audio_codecs/audio_encoder.h"
 #include "api/audio_codecs/audio_encoder_factory.h"
 #include "api/audio_codecs/audio_encoder_factory_template.h"
 #include "api/audio_codecs/audio_format.h"
-#include "api/audio_codecs/g711/audio_encoder_g711.h"
-#include "api/audio_codecs/g722/audio_encoder_g722.h"
 #include "api/field_trials_view.h"
 #include "api/scoped_refptr.h"
+#if defined(STREAM_AUDIO_ONLY)
+#include "api/audio_codecs/opus/audio_encoder_opus.h"  // nogncheck
+#else
+#include "api/audio_codecs/L16/audio_encoder_L16.h"
+#include "api/audio_codecs/g711/audio_encoder_g711.h"
+#include "api/audio_codecs/g722/audio_encoder_g722.h"
 #if WEBRTC_USE_BUILTIN_OPUS
 #include "api/audio_codecs/opus/audio_encoder_multi_channel_opus.h"
 #include "api/audio_codecs/opus/audio_encoder_opus.h"  // nogncheck
 #endif
+#endif  // defined(STREAM_AUDIO_ONLY)
 
 namespace webrtc {
 
 namespace {
 
+#if !defined(STREAM_AUDIO_ONLY)
 // Modify an audio encoder to not advertise support for anything.
 template <typename T>
 struct NotAdvertised {
@@ -57,10 +62,15 @@ struct NotAdvertised {
                                field_trials);
   }
 };
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 }  // namespace
 
 scoped_refptr<AudioEncoderFactory> CreateBuiltinAudioEncoderFactory() {
+#if defined(STREAM_AUDIO_ONLY)
+  // Opus is the only codec of an audio-only build.
+  return CreateAudioEncoderFactory<AudioEncoderOpus>();
+#else
   return CreateAudioEncoderFactory<
 
 #if WEBRTC_USE_BUILTIN_OPUS
@@ -68,6 +78,7 @@ scoped_refptr<AudioEncoderFactory> CreateBuiltinAudioEncoderFactory() {
 #endif
 
       AudioEncoderG722, AudioEncoderG711, NotAdvertised<AudioEncoderL16>>();
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 }  // namespace webrtc

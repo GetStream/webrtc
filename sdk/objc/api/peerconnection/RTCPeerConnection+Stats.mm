@@ -10,7 +10,9 @@
 
 #import "RTCPeerConnection+Private.h"
 
+#if !defined(STREAM_AUDIO_ONLY)
 #import "RTCLegacyStatsReport+Private.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #import "RTCMediaStreamTrack+Private.h"
 #import "RTCRtpReceiver+Private.h"
 #import "RTCRtpSender+Private.h"
@@ -40,6 +42,7 @@ class StatsCollectorCallbackAdapter : public RTCStatsCollectorCallback {
   RTCStatisticsCompletionHandler completion_handler_;
 };
 
+#if !defined(STREAM_AUDIO_ONLY)
 class StatsObserverAdapter : public StatsObserver {
  public:
   StatsObserverAdapter(void (^completionHandler)(
@@ -66,6 +69,7 @@ class StatsObserverAdapter : public StatsObserver {
   void (^completion_handler_)(
       NSArray<RTC_OBJC_TYPE(RTCLegacyStatsReport) *> *stats);
 };
+#endif  // !defined(STREAM_AUDIO_ONLY)
 }  // namespace webrtc
 
 @implementation RTC_OBJC_TYPE (RTCPeerConnection)
@@ -97,6 +101,7 @@ class StatsObserverAdapter : public StatsObserver {
   self.nativePeerConnection->GetStats(collector.get());
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (void)statsForTrack:(RTC_OBJC_TYPE(RTCMediaStreamTrack) *)mediaStreamTrack
      statsOutputLevel:(RTC_OBJC_TYPE(RTCStatsOutputLevel))statsOutputLevel
     completionHandler:
@@ -112,5 +117,6 @@ class StatsObserverAdapter : public StatsObserver {
       observer.get(), mediaStreamTrack.nativeTrack.get(), nativeOutputLevel);
 #pragma clang diagnostic pop
 }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 @end

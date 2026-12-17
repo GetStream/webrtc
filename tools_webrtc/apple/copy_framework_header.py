@@ -24,9 +24,58 @@ def _ReplaceDoubleQuote(line):
                                              match.group(4), match.group(5))
 
 
-def Process(input_file, output_file):
-  with open(input_file, 'rb') as fb, open(output_file, 'wb') as fw:
-    for line in fb.read().decode('UTF-8').splitlines():
+_AUDIO_ONLY_MACRO = 'STREAM_AUDIO_ONLY'
+_RE_AUDIO_ONLY_IF = re.compile(r'\s*#\s*if\s+(!?)\s*defined\(%s\)' %
+                               _AUDIO_ONLY_MACRO)
+_RE_IF = re.compile(r'\s*#\s*if(def|ndef)?\b')
+_RE_ELSE = re.compile(r'\s*#\s*else\b')
+_RE_ENDIF = re.compile(r'\s*#\s*endif\b')
+
+
+def _ResolveAudioOnly(lines, audio_only):
+  """Evaluates the STREAM_AUDIO_ONLY conditionals.
+
+  Apps that import the framework do not define STREAM_AUDIO_ONLY, so the
+  installed headers must not depend on it. Only `#if defined(...)` and
+  `#if !defined(...)` on the macro alone are supported.
+  """
+  result = []
+  # One entry per open #if: None for a conditional that is left as it is,
+  # otherwise whether the lines of the current branch are kept.
+  stack = []
+  for line in lines:
+    keep = all(entry is not False for entry in stack)
+    match = _RE_AUDIO_ONLY_IF.match(line)
+    if match:
+      stack.append(audio_only != bool(match.group(1)))
+      continue
+    if _RE_IF.match(line):
+      if _AUDIO_ONLY_MACRO in line:
+        raise ValueError('Unsupported use of %s: %s' %
+                         (_AUDIO_ONLY_MACRO, line))
+      stack.append(None)
+    elif _RE_ELSE.match(line):
+      if stack and stack[-1] is not None:
+        stack[-1] = not stack[-1]
+        continue
+    elif _RE_ENDIF.match(line):
+      if not stack:
+        raise ValueError('Unbalanced #endif')
+      if stack.pop() is not None:
+        continue
+    if keep:
+      result.append(line)
+  if stack:
+    raise ValueError('Unbalanced #if')
+  return result
+
+
+def Process(input_file, output_file, audio_only=False):
+  with open(input_file, 'rb') as fb:
+    lines = fb.read().decode('UTF-8').splitlines()
+  lines = _ResolveAudioOnly(lines, audio_only)
+  with open(output_file, 'wb') as fw:
+    for line in lines:
       fw.write(_ReplaceDoubleQuote(line).encode('UTF-8'))
       fw.write(b"\n")
 
@@ -38,8 +87,11 @@ def main():
       " angle-bracketed respectively.")
   parser.add_argument('--input', help='Input header files to copy.', type=str)
   parser.add_argument('--output', help='Output file.', type=str)
+  parser.add_argument('--audio-only',
+                      help='Keep the STREAM_AUDIO_ONLY branches.',
+                      action='store_true')
   parsed_args = parser.parse_args()
-  return Process(parsed_args.input, parsed_args.output)
+  return Process(parsed_args.input, parsed_args.output, parsed_args.audio_only)
 
 
 if __name__ == '__main__':

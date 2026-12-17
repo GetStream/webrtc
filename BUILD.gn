@@ -209,6 +209,13 @@ config("common_inherited_config") {
     defines += [ "RTC_DISABLE_CHECK_MSG" ]
   }
 
+  if (stream_audio_only) {
+    assert(!stream_enable_rendering_backend,
+           "stream_audio_only has no video, so no rendering backend")
+    assert(!rtc_enable_sctp, "stream_audio_only has no data channels")
+    defines += [ "STREAM_AUDIO_ONLY" ]
+  }
+
   if (rtc_enable_avx2) {
     defines += [ "WEBRTC_ENABLE_AVX2" ]
   }
@@ -328,6 +335,12 @@ config("common_config") {
   cflags_cc = []
   cflags_objc = []
   defines = []
+
+  if (stream_machine_outliner && current_cpu == "arm64" && is_clang &&
+      !is_win) {
+    # Comes after the -mno-outline of //build/config/compiler, so it wins.
+    cflags += [ "-moutline" ]
+  }
 
   if (rtc_enable_protobuf) {
     defines += [ "WEBRTC_ENABLE_PROTOBUF=1" ]
