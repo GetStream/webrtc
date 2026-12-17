@@ -38,7 +38,7 @@ on:
         type: boolean
         default: false
       audio_only:
-        description: "Build the Apple audio-only xcframework (WebRTCAudioOnly: iOS, Catalyst, macOS)"
+        description: "Include the Apple audio-only xcframework (WebRTCAudioOnly: iOS and Catalyst)"
         type: boolean
         default: true
       config:
