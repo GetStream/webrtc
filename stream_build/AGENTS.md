@@ -59,18 +59,34 @@ then packages `libwebrtc-repackaged.aar`. The WebRTC GitHub release keeps
 stream-video-android-webrtc. `make rename` remains an optional local command;
 the workflows do not call it.
 
-## Audio-only iOS build
+## Audio-only Apple build
 
-`make build|package ios AUDIO_ONLY=1` builds the audio-only framework
-(`stream_audio_only`; GN overlay `gn/audio-only.args`). It uses the slices in
-`AUDIO_ONLY_SLICES` (device, arm64 and x64 simulator; no Catalyst), builds in
-`$(OUT)/audio-only` (the build caches do not match it), and has no tests. GN
-fixes the framework name to `WebRTC`, so `package` renames the result with
-`rename-apple.sh --new WebRTCAudioOnly` into
-`$(PRODUCTS)/ios-audio-only/`: `WebRTCAudioOnly.xcframework.zip` and
-`WebRTCAudioOnly.dSYMs.zip`. `make combine` ignores this folder. The CI job
-`build_ios_audio_only` always uses `CONFIG=release` and does not use the build
-cache. Release attaches both ZIPs and `webrtc-apple-audio-only.cdx.json`.
+`make build|package ios|macos AUDIO_ONLY=1` builds the audio-only framework
+(`stream_audio_only`; GN overlay `gn/audio-only.args`) with the regular slices:
+device, simulator and Catalyst for `ios` (`SKIP_MACCATALYST=1` drops Catalyst),
+arm64 and x64 for `macos`. It builds in `$(OUT)/audio-only` and has no tests.
+It fails early when `$(WEBRTC_SRC)/webrtc.gni` has no `stream_audio_only` (a
+webrtc_ref from before PR #159). The overlay turns on ThinLTO, which needs lld.
+The Catalyst slices link with ld64 (`use_lld=false` in `gn/slices.tsv`), so they
+also set `use_thin_lto=false`.
+
+GN fixes the framework name to `WebRTC`, so `package` leaves the products under
+their regular names in `$(OUT)/audio-only/_package/<platform>` (never under
+`$(PRODUCTS)`, so a plain `make combine` cannot see them). The `package` CI job
+combines the platforms with `make combine`, then renames the result with
+`rename-apple.sh --new WebRTCAudioOnly` (the xcframework and the dSYMs) and zips
+`WebRTCAudioOnly.xcframework.zip` and `WebRTCAudioOnly.dSYMs.zip`. The CI jobs
+`build_ios_audio_only` and `build_macos_audio_only` always use `CONFIG=release`.
+They pull the build cache `webrtc-build-cache-release-<platform>-audio-only`
+(members `out/audio-only/<slice>`), which only Update WebRTC Build Cache pushes,
+so a release never waits on an upload. Release attaches both ZIPs and
+`webrtc-apple-audio-only.cdx.json`.
+
+A release that builds only some products copies the others from the latest
+non-draft, non-pre-release release of the same major.minor (the `github_release`
+job, `fill` step; it warns and publishes partially when there is none). The
+copies are not attested again. The downstream triggers follow the files the
+release holds: `WebRTC.xcframework.zip` triggers Swift, `libwebrtc.aar` Android.
 
 `make sbom` writes a CycloneDX 1.6 SBOM of the third-party code a build links
 (`SBOM=path`, default `$(PRODUCTS)/sbom-<platform>.cdx.json`). It asks

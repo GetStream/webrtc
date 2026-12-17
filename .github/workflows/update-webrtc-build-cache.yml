@@ -17,6 +17,12 @@
 # Tests are always debug, including when configuration is release or
 # both. The same name is pulled before the build and pushed after it.
 #
+# Production with a release configuration also builds the audio-only
+# variant (make build ios|macos AUDIO_ONLY=1): images
+# ghcr.io/getstream/webrtc-build-cache-release-<platform>-audio-only
+# holding out/audio-only/<slice>. Releases pull them and never push. A ref
+# without the stream_audio_only GN argument skips them with a notice.
+#
 # The job token is github.token (contents: read, packages: write).
 # No stored secret.
 
@@ -119,15 +125,25 @@ jobs:
         env:
           CONFIGURATION: ${{ github.event_name == 'push' && 'both' || inputs.configuration || 'release' }}
           TARGETS: ${{ github.event_name == 'push' && 'both' || inputs.targets || 'production' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          WEBRTC_REF: ${{ github.event_name == 'push' && github.sha || inputs.webrtc_ref || 'main' }}
         run: |
           set -euo pipefail
-          include="$(python3 - "$CONFIGURATION" "$TARGETS" <<'PY'
+          gni="$(gh api -X GET -H 'Accept: application/vnd.github.raw' \
+            "repos/${{ github.repository }}/contents/webrtc.gni" -f ref="${WEBRTC_REF}")"
+          audio_only=false
+          if grep -q stream_audio_only <<<"${gni}"; then
+            audio_only=true
+          else
+            echo "::notice::${WEBRTC_REF} has no stream_audio_only GN argument (PR #159); skipping the audio-only build caches."
+          fi
+          include="$(python3 - "$CONFIGURATION" "$TARGETS" "$audio_only" <<'PY'
           import textwrap
           exec(textwrap.dedent("""
               import json
               import sys
 
-              configuration, targets = sys.argv[1:]
+              configuration, targets, audio_only = sys.argv[1:]
               if configuration not in ("debug", "release", "both"):
                   sys.exit(
                       "configuration must be debug, release, or both "
@@ -168,6 +184,8 @@ jobs:
                   }[configuration]
                   for config in configs:
                       variants.append({"configuration": config, "kind": "production"})
+                  if audio_only == "true" and "release" in configs:
+                      variants.append({"configuration": "release", "kind": "audio-only"})
               if targets in ("tests", "both"):
                   variants.append({"configuration": "debug", "kind": "test"})
               if not variants:
@@ -176,6 +194,8 @@ jobs:
               include = []
               for platform in platforms:
                   for variant in variants:
+                      if variant["kind"] == "audio-only" and platform["platform"] == "android":
+                          continue
                       include.append({**platform, **variant})
               json.dump(include, sys.stdout)
           """))
@@ -293,6 +313,8 @@ jobs:
           df -h "${GITHUB_WORKSPACE}" || true
           if [[ "$KIND" == test ]]; then
             make "compile-tests-${PLATFORM}"
+          elif [[ "$KIND" == audio-only ]]; then
+            AUDIO_ONLY=1 make build "$PLATFORM"
           else
             make build "$PLATFORM"
           fi
