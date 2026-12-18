@@ -819,7 +819,7 @@ grep -q "build_video_and_audio: \${{ inputs.variant == 'video and audio' || inpu
 grep -q "build_audio_only: \${{ inputs.variant == 'audio only' || inputs.variant == 'all' }}" "$gha/workflows/_make.yml"
 [[ "$(grep -c 'inputs.variant' "$gha/workflows/_make.yml")" == 3 ]]
 for wf in build package release; do
-  grep -q 'description: "Which products to build for the selected platforms. video and audio: the WebRTC products (WebRTC.xcframework, AAR, Windows libs). audio only: the audio-only products (WebRTCAudioOnly for iOS, Catalyst and macOS; the audio-only AAR for Android). all: both."' "$gha/workflows/$wf.yml"
+  grep -q 'description: "Products to build. video and audio: WebRTC. audio only: WebRTCAudioOnly. all: both."' "$gha/workflows/$wf.yml"
   variant_text="$(sed -n '/^      variant:$/,/^        default:/p' "$gha/workflows/$wf.yml")"
   [[ "$(printf '%s\n' "$variant_text" | grep '^          - ' | paste -sd '|' -)" == '          - all|          - audio only|          - video and audio' ]]
   [[ "$variant_text" == *'type: choice'* && "$variant_text" == *'default: all'* ]]

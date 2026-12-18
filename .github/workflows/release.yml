@@ -47,7 +47,7 @@ on:
         type: boolean
         default: false
       variant:
-        description: "Which products to build for the selected platforms. video and audio: the WebRTC products (WebRTC.xcframework, AAR, Windows libs). audio only: the audio-only products (WebRTCAudioOnly for iOS, Catalyst and macOS; the audio-only AAR for Android). all: both."
+        description: "Products to build. video and audio: WebRTC. audio only: WebRTCAudioOnly. all: both."
         type: choice
         options:
           - all
