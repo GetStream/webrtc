@@ -1506,19 +1506,19 @@ jobs:
             gh release create "${release_args[@]}"
           fi
 
-  trigger_downstream_releases:
-    name: Trigger downstream WebRTC releases
-    needs: [plan, github_release]
-    if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.github_release.result == 'success' }}
+  # Separate jobs: a Swift failure does not skip Android, or the reverse.
+  # Gated on the release files, not the inputs: a release that fills in
+  # WebRTC.xcframework.zip or libwebrtc.aar from an earlier release still triggers.
+  # Fine-grained PATs cannot call the GitHub API for this org. The Swift
+  # SDKs mint an app token for the same reason; these jobs use the WebRTC bot.
+  trigger_swift_release:
+    name: Trigger stream-video-swift-webrtc release
+    needs: github_release
+    if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.github_release.result == 'success' && needs.github_release.outputs.trigger_swift == 'true' }}
     runs-on: { group: github-public-amd64 }
     steps:
-      # Fine-grained PATs cannot call the GitHub API for this org. The Swift
-      # SDKs mint an app token for the same reason; this job uses the WebRTC bot.
-      # Gated on the release files, not the inputs: a release that fills in
-      # WebRTC.xcframework.zip or libwebrtc.aar from an earlier release still triggers.
       - name: Generate Swift WebRTC bot token
         id: swift-token
-        if: ${{ needs.github_release.outputs.trigger_swift == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
@@ -1527,20 +1527,7 @@ jobs:
           repositories: stream-video-swift-webrtc
           permission-actions: write
 
-      - name: Generate Android WebRTC bot token
-        id: android-token
-        if: ${{ !cancelled() && (needs.github_release.outputs.trigger_android == 'true' || (inputs.android && needs.plan.outputs.build_video_and_audio == 'true')) }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: stream-video-android-webrtc
-          permission-contents: write
-          permission-actions: write
-
       - name: Trigger stream-video-swift-webrtc release
-        if: ${{ !cancelled() && steps.swift-token.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ steps.swift-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -1553,8 +1540,25 @@ jobs:
             --field "webrtc_release_url=${webrtc_release_url}" \
             --field "pre_release=${IS_PRERELEASE}"
 
+  trigger_android_release:
+    name: Trigger stream-video-android-webrtc release
+    needs: [plan, github_release]
+    if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.github_release.result == 'success' && (needs.github_release.outputs.trigger_android == 'true' || (inputs.android && needs.plan.outputs.build_video_and_audio == 'true')) }}
+    runs-on: { group: github-public-amd64 }
+    steps:
+      - name: Generate Android WebRTC bot token
+        id: android-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: stream-video-android-webrtc
+          permission-contents: write
+          permission-actions: write
+
       - name: Trigger stock stream-video-android-webrtc release
-        if: ${{ !cancelled() && steps.android-token.outcome == 'success' && needs.github_release.outputs.trigger_android == 'true' }}
+        if: ${{ steps.android-token.outcome == 'success' && needs.github_release.outputs.trigger_android == 'true' }}
         env:
           GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
