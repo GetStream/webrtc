@@ -799,7 +799,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Trigger stream-video-swift-webrtc release
-        if: ${{ inputs.ios || inputs.macos }}
+        if: ${{ !cancelled() && (inputs.ios || inputs.macos) }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -807,13 +807,17 @@ jobs:
         run: |
           set -euo pipefail
           webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
+          # gh workflow run resolves an empty --ref via GraphQL. This org rejects
+          # fine-grained PATs there, so take the default branch from REST.
+          workflow_ref="$(gh api "repos/GetStream/stream-video-swift-webrtc" --jq .default_branch)"
           gh workflow run publish-from-webrtc.yml \
             --repo GetStream/stream-video-swift-webrtc \
+            --ref "${workflow_ref}" \
             --field "webrtc_release_url=${webrtc_release_url}" \
             --field "pre_release=${IS_PRERELEASE}"
 
       - name: Trigger stock stream-video-android-webrtc release
-        if: ${{ inputs.android }}
+        if: ${{ !cancelled() && inputs.android }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -822,27 +826,26 @@ jobs:
         run: |
           set -euo pipefail
           webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
-          trigger_args=(
-            workflow run publish-from-webrtc.yml
-            --repo GetStream/stream-video-android-webrtc
-            --field "webrtc_release_url=${webrtc_release_url}"
-            --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=default"
-          )
-          if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
-            trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
+          workflow_ref="${ANDROID_WORKFLOW_REF}"
+          if [[ -z "${workflow_ref}" ]]; then
+            workflow_ref="$(gh api "repos/GetStream/stream-video-android-webrtc" --jq .default_branch)"
           fi
-          gh "${trigger_args[@]}"
+          gh workflow run publish-from-webrtc.yml \
+            --repo GetStream/stream-video-android-webrtc \
+            --ref "${workflow_ref}" \
+            --field "webrtc_release_url=${webrtc_release_url}" \
+            --field "pre_release=${IS_PRERELEASE}" \
+            --field "variant=default"
 
       - name: Download repackaged Android AAR
-        if: ${{ inputs.android }}
+        if: ${{ !cancelled() && inputs.android }}
         uses: actions/download-artifact@v8
         with:
           name: products-android-repackaged
           path: repackaged
 
       - name: Send repackaged AAR to stream-video-android-webrtc
-        if: ${{ inputs.android }}
+        if: ${{ !cancelled() && inputs.android }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -887,14 +890,13 @@ jobs:
             release_args+=(--prerelease)
           fi
           gh "${release_args[@]}"
-          trigger_args=(
-            workflow run publish-from-webrtc.yml
-            --repo GetStream/stream-video-android-webrtc
-            --field "webrtc_release_url=${webrtc_release_url}"
-            --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=repackaged"
-          )
-          if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
-            trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
+          workflow_ref="${ANDROID_WORKFLOW_REF}"
+          if [[ -z "${workflow_ref}" ]]; then
+            workflow_ref="$(gh api "repos/GetStream/stream-video-android-webrtc" --jq .default_branch)"
           fi
-          gh "${trigger_args[@]}"
+          gh workflow run publish-from-webrtc.yml \
+            --repo GetStream/stream-video-android-webrtc \
+            --ref "${workflow_ref}" \
+            --field "webrtc_release_url=${webrtc_release_url}" \
+            --field "pre_release=${IS_PRERELEASE}" \
+            --field "variant=repackaged"

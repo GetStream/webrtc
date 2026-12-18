@@ -326,7 +326,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Trigger stream-video-swift-webrtc release
-        if: ${{ needs.promote.outputs.trigger_swift == 'true' }}
+        if: ${{ !cancelled() && needs.promote.outputs.trigger_swift == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -334,13 +334,17 @@ jobs:
         run: |
           set -euo pipefail
           webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
+          # gh workflow run resolves an empty --ref via GraphQL. This org rejects
+          # fine-grained PATs there, so take the default branch from REST.
+          workflow_ref="$(gh api "repos/GetStream/stream-video-swift-webrtc" --jq .default_branch)"
           gh workflow run publish-from-webrtc.yml \
             --repo GetStream/stream-video-swift-webrtc \
+            --ref "${workflow_ref}" \
             --field "webrtc_release_url=${webrtc_release_url}" \
             --field "pre_release=${IS_PRERELEASE}"
 
       - name: Trigger stream-video-android-webrtc release
-        if: ${{ needs.promote.outputs.trigger_android == 'true' }}
+        if: ${{ !cancelled() && needs.promote.outputs.trigger_android == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -349,20 +353,19 @@ jobs:
         run: |
           set -euo pipefail
           webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
-          trigger_args=(
-            workflow run publish-from-webrtc.yml
-            --repo GetStream/stream-video-android-webrtc
-            --field "webrtc_release_url=${webrtc_release_url}"
-            --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=default"
-          )
-          if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
-            trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
+          workflow_ref="${ANDROID_WORKFLOW_REF}"
+          if [[ -z "${workflow_ref}" ]]; then
+            workflow_ref="$(gh api "repos/GetStream/stream-video-android-webrtc" --jq .default_branch)"
           fi
-          gh "${trigger_args[@]}"
+          gh workflow run publish-from-webrtc.yml \
+            --repo GetStream/stream-video-android-webrtc \
+            --ref "${workflow_ref}" \
+            --field "webrtc_release_url=${webrtc_release_url}" \
+            --field "pre_release=${IS_PRERELEASE}" \
+            --field "variant=default"
 
       - name: Trigger repackaged stream-video-android-webrtc release
-        if: ${{ needs.promote.outputs.trigger_android == 'true' }}
+        if: ${{ !cancelled() && needs.promote.outputs.trigger_android == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -372,15 +375,14 @@ jobs:
         run: |
           set -euo pipefail
           webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
-          trigger_args=(
-            workflow run publish-from-webrtc.yml
-            --repo GetStream/stream-video-android-webrtc
-            --field "webrtc_release_url=${webrtc_release_url}"
-            --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=repackaged"
-            --field "promote_from_upstream_tag=${SOURCE_TAG}"
-          )
-          if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
-            trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
+          workflow_ref="${ANDROID_WORKFLOW_REF}"
+          if [[ -z "${workflow_ref}" ]]; then
+            workflow_ref="$(gh api "repos/GetStream/stream-video-android-webrtc" --jq .default_branch)"
           fi
-          gh "${trigger_args[@]}"
+          gh workflow run publish-from-webrtc.yml \
+            --repo GetStream/stream-video-android-webrtc \
+            --ref "${workflow_ref}" \
+            --field "webrtc_release_url=${webrtc_release_url}" \
+            --field "pre_release=${IS_PRERELEASE}" \
+            --field "variant=repackaged" \
+            --field "promote_from_upstream_tag=${SOURCE_TAG}"

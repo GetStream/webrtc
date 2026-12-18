@@ -985,6 +985,18 @@ grep -q -- '--target "${release_ref}"' "$gha/workflows/_make.yml"
 ! grep -q 'RELEASE_REF:' "$gha/workflows/_make.yml"
 grep -q 'variant=repackaged' "$gha/workflows/promote-release.yml"
 grep -q 'promote_from_upstream_tag' "$gha/workflows/promote-release.yml"
+# gh workflow run with an empty ref looks up the default branch via GraphQL.
+# Fine-grained PATs are rejected there, which skipped the Android trigger on 156.0.10.
+for workflow in "$gha/workflows/_make.yml" "$gha/workflows/promote-release.yml"; do
+  grep -q 'repos/GetStream/stream-video-swift-webrtc" --jq .default_branch' "$workflow"
+  grep -q 'repos/GetStream/stream-video-android-webrtc" --jq .default_branch' "$workflow"
+  ref_count="$(grep -c -- '--ref "${workflow_ref}"' "$workflow")"
+  run_count="$(grep -c 'workflow run publish-from-webrtc.yml' "$workflow")"
+  [[ "$ref_count" == "$run_count" && "$run_count" -ge 3 ]] || {
+    echo "every downstream workflow run must pass --ref (${workflow}: ref=${ref_count} run=${run_count})" >&2
+    exit 1
+  }
+done
 ! grep -q 'android_namespace:' "$gha/workflows/build.yml"
 ! grep -q 'android_namespace:' "$gha/workflows/package.yml"
 ! grep -q 'android_namespace:' "$gha/workflows/release.yml"
