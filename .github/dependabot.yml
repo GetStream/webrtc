@@ -1,0 +1,16 @@
+version: 2
+
+updates:
+  # GitHub Actions in the workflows and in the composite actions. A new version is proposed only once it is
+  # 4 days old, which keeps most poisoned releases out.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 4
+    groups:
+      github-actions:
+        patterns: ["*"]

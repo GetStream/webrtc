@@ -13,8 +13,10 @@
 #import "sdk/objc/base/RTCMacros.h"
 
 @class RTC_OBJC_TYPE(RTCConfiguration);
+#if !defined(STREAM_AUDIO_ONLY)
 @class RTC_OBJC_TYPE(RTCDataChannel);
 @class RTC_OBJC_TYPE(RTCDataChannelConfiguration);
+#endif  // !defined(STREAM_AUDIO_ONLY)
 @class RTC_OBJC_TYPE(RTCIceCandidate);
 @class RTC_OBJC_TYPE(RTCIceCandidateErrorEvent);
 @class RTC_OBJC_TYPE(RTCMediaConstraints);
@@ -27,7 +29,9 @@
 @class RTC_OBJC_TYPE(RTCRtpTransceiverInit);
 @class RTC_OBJC_TYPE(RTCSessionDescription);
 @class RTC_OBJC_TYPE(RTCStatisticsReport);
+#if !defined(STREAM_AUDIO_ONLY)
 @class RTC_OBJC_TYPE(RTCLegacyStatsReport);
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 typedef NS_ENUM(NSInteger, RTC_OBJC_TYPE(RTCRtpMediaType));
 
@@ -131,9 +135,11 @@ RTC_OBJC_EXPORT
     didRemoveIceCandidates:
         (NSArray<RTC_OBJC_TYPE(RTCIceCandidate) *> *)candidates;
 
+#if !defined(STREAM_AUDIO_ONLY)
 /** New data channel has been opened. */
 - (void)peerConnection:(RTC_OBJC_TYPE(RTCPeerConnection) *)peerConnection
     didOpenDataChannel:(RTC_OBJC_TYPE(RTCDataChannel) *)dataChannel;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 /** Called when signaling indicates a transceiver will be receiving media from
  *  the remote endpoint.
@@ -371,6 +377,7 @@ RTC_OBJC_EXPORT
 
 @end
 
+#if !defined(STREAM_AUDIO_ONLY)
 @interface RTC_OBJC_TYPE (RTCPeerConnection)
 (DataChannel)
 
@@ -380,6 +387,7 @@ RTC_OBJC_EXPORT
     : (RTC_OBJC_TYPE(RTCDataChannelConfiguration) *)configuration;
 
 @end
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 typedef void (^RTCStatisticsCompletionHandler)(
     RTC_OBJC_TYPE(RTCStatisticsReport) *);
@@ -387,6 +395,7 @@ typedef void (^RTCStatisticsCompletionHandler)(
 @interface RTC_OBJC_TYPE (RTCPeerConnection)
 (Stats)
 
+#if !defined(STREAM_AUDIO_ONLY)
     /** Gather stats for the given RTCMediaStreamTrack. If `mediaStreamTrack` is
      * nil statistics are gathered for all tracks.
      */
@@ -394,6 +403,7 @@ typedef void (^RTCStatisticsCompletionHandler)(
     : (nullable RTC_OBJC_TYPE(RTCMediaStreamTrack) *)mediaStreamTrack statsOutputLevel
     : (RTC_OBJC_TYPE(RTCStatsOutputLevel))statsOutputLevel completionHandler
     : (nullable void (^)(NSArray<RTC_OBJC_TYPE(RTCLegacyStatsReport) *> *stats))completionHandler;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 /** Gather statistic through the v2 statistics API. */
 - (void)statisticsWithCompletionHandler:

@@ -11,10 +11,14 @@
 #import "RTCPeerConnection+Private.h"
 
 #import "RTCConfiguration+Private.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "RTCDataChannel+Private.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #import "RTCIceCandidate+Private.h"
 #import "RTCIceCandidateErrorEvent+Private.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "RTCLegacyStatsReport+Private.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #import "RTCMediaConstraints+Private.h"
 #import "RTCMediaStream+Private.h"
 #import "RTCMediaStreamTrack+Private.h"
@@ -212,6 +216,7 @@ void PeerConnectionDelegateAdapter::OnTrack(
 
 void PeerConnectionDelegateAdapter::OnDataChannel(
     webrtc::scoped_refptr<DataChannelInterface> data_channel) {
+#if !defined(STREAM_AUDIO_ONLY)
   RTC_OBJC_TYPE(RTCPeerConnection) *peer_connection = peer_connection_;
   if (peer_connection == nil) {
     return;
@@ -225,6 +230,7 @@ void PeerConnectionDelegateAdapter::OnDataChannel(
       alloc] initWithFactory:peer_connection.factory
            nativeDataChannel:data_channel];
   [delegate peerConnection:peer_connection didOpenDataChannel:dataChannel];
+#endif  // !defined(STREAM_AUDIO_ONLY)
 }
 
 void PeerConnectionDelegateAdapter::OnRenegotiationNeeded() {

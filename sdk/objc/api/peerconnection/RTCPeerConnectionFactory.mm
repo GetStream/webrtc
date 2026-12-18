@@ -24,8 +24,10 @@
 #import "RTCMediaConstraints+Private.h"
 #import "RTCMediaStream+Private.h"
 #import "RTCPeerConnection+Private.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "RTCVideoSource+Private.h"
 #import "RTCVideoTrack+Private.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #import "RTCRtpReceiver+Private.h"
 #import "RTCRtpCapabilities+Private.h"
 #import "RTCRtpCodecCapability+Private.h"
@@ -33,8 +35,10 @@
 #import "RTCPeerConnectionFactory+Stream.h"
 #endif
 #import "base/RTCLogging.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "base/RTCVideoDecoderFactory.h"
 #import "base/RTCVideoEncoderFactory.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #import "helpers/NSString+StdString.h"
 #include "rtc_base/checks.h"
 #include "sdk/objc/native/api/network_monitor_factory.h"
@@ -48,8 +52,10 @@
 #include "api/enable_media.h"
 #include "api/rtc_event_log/rtc_event_log_factory.h"
 #include "api/task_queue/default_task_queue_factory.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "components/video_codec/RTCVideoDecoderFactoryH264.h"
 #import "components/video_codec/RTCVideoEncoderFactoryH264.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #include "media/base/media_constants.h"
 #include "modules/audio_device/include/audio_device.h"
 #if defined(WEBRTC_INCLUDE_INTERNAL_AUDIO_DEVICE)
@@ -58,11 +64,16 @@
 #include "modules/audio_processing/include/audio_processing.h"
 
 #include "sdk/objc/native/api/objc_audio_device_module.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #include "sdk/objc/native/api/video_decoder_factory.h"
 #include "sdk/objc/native/api/video_encoder_factory.h"
 #include "sdk/objc/native/src/objc_video_decoder_factory.h"
 #include "sdk/objc/native/src/objc_video_encoder_factory.h"
 #include "sdk/objc/native/src/objc_video_track_source.h"
+#else
+#include "api/video_codecs/video_decoder_factory.h"
+#include "api/video_codecs/video_encoder_factory.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #if defined(RTC_STREAM_RENDERING_BACKEND)
 #include "sdk/objc/native/src/objc_nv12_conversion.h"
 #endif
@@ -100,6 +111,69 @@
   _audioDeviceModule = nil;
 }
 
+#if defined(STREAM_AUDIO_ONLY)
+- (instancetype)init {
+  return [self initWithAudioDevice:nil];
+}
+
+- (instancetype)initWithAudioDevice:(nullable id<RTC_OBJC_TYPE(RTCAudioDevice)>)audioDevice {
+  return [self initWithAudioDevice:audioDevice audioProcessingModule:nil];
+}
+
+- (instancetype)initWithAudioDevice:(nullable id<RTC_OBJC_TYPE(RTCAudioDevice)>)audioDevice
+              audioProcessingModule:
+                  (nullable id<RTC_OBJC_TYPE(RTCAudioProcessingModule)>)audioProcessingModule {
+  if ([audioProcessingModule
+          isKindOfClass:[RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) class]]) {
+    _defaultAudioProcessingModule =
+        (RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) *)audioProcessingModule;
+  } else {
+    _defaultAudioProcessingModule = [[RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) alloc] init];
+  }
+  webrtc::scoped_refptr<webrtc::AudioProcessing> audio_processing =
+      _defaultAudioProcessingModule.nativeAudioProcessingModule;
+  webrtc::scoped_refptr<webrtc::AudioDeviceModule> audio_device_module;
+  if (audioDevice) {
+    // The environment must be passed: with the device alone this call resolves
+    // to the overload that takes `bool bypass_voice_processing` and returns the
+    // platform ADM, which never calls the device.
+    audio_device_module =
+        webrtc::CreateAudioDeviceModule(webrtc::CreateEnvironment(), audioDevice);
+  }
+  return [self initWithNativeAudioEncoderFactory:webrtc::CreateBuiltinAudioEncoderFactory()
+                       nativeAudioDecoderFactory:webrtc::CreateBuiltinAudioDecoderFactory()
+                       nativeVideoEncoderFactory:nullptr
+                       nativeVideoDecoderFactory:nullptr
+                               audioDeviceModule:audio_device_module
+                           audioProcessingModule:audio_processing
+                        networkControllerFactory:nullptr
+                           audioDeviceModuleType:RTC_OBJC_TYPE(RTCAudioDeviceModuleTypePlatformDefault)
+                           bypassVoiceProcessing:NO];
+}
+
+- (instancetype)
+    initWithAudioDeviceModuleType:(RTC_OBJC_TYPE(RTCAudioDeviceModuleType))audioDeviceModuleType
+            bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
+            audioProcessingModule:
+                (nullable id<RTC_OBJC_TYPE(RTCAudioProcessingModule)>)audioProcessingModule {
+  if ([audioProcessingModule isKindOfClass:[RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) class]]) {
+    _defaultAudioProcessingModule = (RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) *)audioProcessingModule;
+  } else {
+    _defaultAudioProcessingModule = [[RTC_OBJC_TYPE(RTCDefaultAudioProcessingModule) alloc] init];
+  }
+
+  return [self
+      initWithNativeAudioEncoderFactory:webrtc::CreateBuiltinAudioEncoderFactory()
+              nativeAudioDecoderFactory:webrtc::CreateBuiltinAudioDecoderFactory()
+              nativeVideoEncoderFactory:nullptr
+              nativeVideoDecoderFactory:nullptr
+                      audioDeviceModule:nullptr
+                  audioProcessingModule:_defaultAudioProcessingModule.nativeAudioProcessingModule
+               networkControllerFactory:nullptr
+                  audioDeviceModuleType:audioDeviceModuleType
+                  bypassVoiceProcessing:bypassVoiceProcessing];
+}
+#else
 - (instancetype)init {
   return [self
       initWithNativeAudioEncoderFactory:webrtc::CreateBuiltinAudioEncoderFactory()
@@ -153,6 +227,7 @@
                            bypassVoiceProcessing:NO];
 #endif
 }
+#endif  // defined(STREAM_AUDIO_ONLY)
 
 - (instancetype)initWithMediaAndDependencies:
     (webrtc::PeerConnectionFactoryDependencies)dependencies {
@@ -234,6 +309,7 @@
   return [[RTC_OBJC_TYPE(RTCRtpCapabilities) alloc] initWithNativeRtpCapabilities:capabilities];
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (instancetype)
     initWithAudioDeviceModuleType:(RTC_OBJC_TYPE(RTCAudioDeviceModuleType))audioDeviceModuleType
             bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
@@ -271,6 +347,7 @@
                   bypassVoiceProcessing:bypassVoiceProcessing];
 #endif
 }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 - (instancetype)initNative {
   self = [super init];
@@ -412,6 +489,7 @@
   return [[RTC_OBJC_TYPE(RTCAudioTrack) alloc] initWithFactory:self source:source trackId:trackId];
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (RTC_OBJC_TYPE(RTCVideoSource) *)videoSource {
   return [self videoSourceForScreenCast:NO];
 }
@@ -429,6 +507,7 @@
                                                trackId:(NSString *)trackId {
   return [[RTC_OBJC_TYPE(RTCVideoTrack) alloc] initWithFactory:self source:source trackId:trackId];
 }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 - (RTC_OBJC_TYPE(RTCMediaStream) *)mediaStreamWithStreamId:(NSString *)streamId {
   return [[RTC_OBJC_TYPE(RTCMediaStream) alloc] initWithFactory:self streamId:streamId];

@@ -76,6 +76,17 @@ declare_args() {
   # Stream-specific toggle to enable shared rendering backend and NV12 policy.
   stream_enable_rendering_backend = false
 
+  # Stream-specific toggle for an audio-only library: no video capture,
+  # codecs, rendering or video RTP pipeline, no data channels, no legacy
+  # (callback) stats, Opus as the only audio codec, and an audio-only Obj-C
+  # API. Defines STREAM_AUDIO_ONLY.
+  stream_audio_only = false
+
+  # Stream-specific toggle that turns the arm64 machine outliner back on for
+  # WebRTC's own code (the Chromium build config turns it off everywhere).
+  # Trades a little speed for size; third-party code is not affected.
+  stream_machine_outliner = false
+
   # Setting this to true will define WEBRTC_EXCLUDE_FIELD_TRIAL_DEFAULT which
   # will tell the pre-processor to remove the default definition of symbols
   # needed to use field_trial. In that case a new implementation needs to be
@@ -1120,11 +1131,14 @@ if (is_mac || is_ios) {
         rebase_path(target_gen_dir, root_build_dir) +
             "/$output_name.framework/WebRTC/{{source_file_part}}",
       ]
+      if (stream_audio_only) {
+        args += [ "--audio-only" ]
+      }
     }
 
     if (is_mac) {
       mac_framework_bundle(target_name) {
-        forward_variables_from(invoker, "*", [ "configs" ])
+        forward_variables_from(invoker, "*", [ "configs", "ldflags" ])
         if (defined(invoker.configs)) {
           configs += invoker.configs
         }
@@ -1141,6 +1155,12 @@ if (is_mac || is_ios) {
           "-install_name",
           "@rpath/$output_name.framework/$output_name",
         ]
+        if (stream_audio_only) {
+          ldflags -= [ "-all_load" ]
+        }
+        if (defined(invoker.ldflags)) {
+          ldflags += invoker.ldflags
+        }
 
         deps += [
           ":copy_framework_headers_$this_target_name",

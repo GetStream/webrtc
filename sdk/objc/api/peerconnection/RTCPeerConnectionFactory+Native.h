@@ -56,9 +56,11 @@ NS_ASSUME_NONNULL_BEGIN
                 audioDeviceModuleType:(RTC_OBJC_TYPE(RTCAudioDeviceModuleType))audioDeviceModuleType
                 bypassVoiceProcessing:(BOOL)bypassVoiceProcessing;
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (instancetype)
     initWithEncoderFactory:(nullable id<RTC_OBJC_TYPE(RTCVideoEncoderFactory)>)encoderFactory
             decoderFactory:(nullable id<RTC_OBJC_TYPE(RTCVideoDecoderFactory)>)decoderFactory;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 /** Initialize an RTCPeerConnection with a configuration, constraints, and
  *  dependencies.

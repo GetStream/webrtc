@@ -6,7 +6,7 @@
 name: Release
 
 run-name: >-
-  Release config:${{ inputs.config }}${{ inputs.prerelease && ' Pre-Release' || '' }} ${{ inputs.version }}${{ inputs.ios && ' iOS' || '' }}${{ inputs.macos && (inputs.ios && ', macOS' || ' macOS') || '' }}${{ inputs.android && format('{0} Android{1}', (inputs.ios || inputs.macos) && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows && ((inputs.ios || inputs.macos || inputs.android) && ', Windows' || ' Windows') || '' }}
+  Release config:${{ inputs.config }}${{ inputs.prerelease && ' Pre-Release' || '' }} ${{ inputs.version }}${{ inputs.ios && ' iOS' || '' }}${{ inputs.macos && (inputs.ios && ', macOS' || ' macOS') || '' }}${{ inputs.android && format('{0} Android{1}', (inputs.ios || inputs.macos) && ',' || '', inputs.android_arch != '' && format(' ({0})', inputs.android_arch) || '') || '' }}${{ inputs.windows && ((inputs.ios || inputs.macos || inputs.android) && ', Windows' || ' Windows') || '' }}${{ format(' ({0})', inputs.variant) }}${{ !inputs.run_tests && ' (no tests)' || '' }}
 
 permissions:
   contents: write
@@ -46,6 +46,18 @@ on:
         description: Include Windows libs (fails clearly if the runner is not a WebRTC host)
         type: boolean
         default: false
+      variant:
+        description: "Which products to build for the selected platforms. video and audio: the WebRTC products (WebRTC.xcframework, AAR, Windows libs). audio only: the audio-only products (WebRTCAudioOnly for iOS, Catalyst and macOS; the audio-only AAR for Android). all: both."
+        type: choice
+        options:
+          - all
+          - audio only
+          - video and audio
+        default: all
+      run_tests:
+        description: Run tests before publishing. Off publishes without test validation.
+        type: boolean
+        default: true
       config:
         description: GN configuration
         type: choice
@@ -65,6 +77,11 @@ on:
 jobs:
   release:
     name: Release
+    permissions:
+      contents: write
+      packages: read
+      id-token: write # to sign the attestations of the release assets
+      attestations: write # to store them
     uses: ./.github/workflows/_make.yml
     secrets: inherit
     with:
@@ -74,6 +91,8 @@ jobs:
       macos: ${{ inputs.macos }}
       android: ${{ inputs.android }}
       windows: ${{ inputs.windows }}
+      variant: ${{ inputs.variant }}
+      run_tests: ${{ inputs.run_tests }}
       config: ${{ inputs.config }}
       android_arch: ${{ inputs.android_arch }}
       android_workflow_ref: ${{ inputs.android_workflow_ref }}

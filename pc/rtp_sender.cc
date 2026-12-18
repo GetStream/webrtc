@@ -1158,6 +1158,9 @@ RtpSenderBase::CreateEncodedVideoFrameInjector(
     BitrateInfoCallback bitrate_callback) {
   RTC_DCHECK_RUN_ON(signaling_thread_);
 
+#if defined(STREAM_AUDIO_ONLY)
+  return nullptr;
+#else
   if (stopped_ || media_type() != MediaType::VIDEO || track_ ||
       frame_injector_) {
     return nullptr;
@@ -1191,6 +1194,7 @@ RtpSenderBase::CreateEncodedVideoFrameInjector(
         }
       });
   return video_frame_injector;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 scoped_refptr<EncodedAudioFrameInjectorInterface>

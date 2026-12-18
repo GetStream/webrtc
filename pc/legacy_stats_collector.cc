@@ -716,6 +716,11 @@ void LegacyStatsCollector::GetStats(MediaStreamTrackInterface* track,
 void LegacyStatsCollector::UpdateStats(
     PeerConnectionInterface::StatsOutputLevel level) {
   RTC_DCHECK_RUN_ON(pc_->signaling_thread());
+#if defined(STREAM_AUDIO_ONLY)
+  // Legacy stats are not collected: PeerConnection::GetStats(StatsObserver*)
+  // is refused. The collector still tracks streams and tracks.
+  return;
+#else
   // Calls to UpdateStats() that occur less than kMinGatherStatsPeriodMs apart
   // will be ignored. Using a monotonic clock specifically for this, while using
   // a UTC clock for the reports themselves.
@@ -744,6 +749,7 @@ void LegacyStatsCollector::UpdateStats(
   ExtractMediaInfo(transport_names_by_mid);
   ExtractSenderInfo();
   UpdateTrackReports();
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 StatsReport* LegacyStatsCollector::PrepareReport(

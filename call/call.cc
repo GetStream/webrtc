@@ -109,6 +109,7 @@ const int* FindKeyByValue(const std::map<int, int>& m, int v) {
   return nullptr;
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 std::unique_ptr<rtclog::StreamConfig> CreateRtcLogStreamConfig(
     const VideoReceiveStreamInterface::Config& config) {
   auto rtclog_config = std::make_unique<rtclog::StreamConfig>();
@@ -141,6 +142,8 @@ std::unique_ptr<rtclog::StreamConfig> CreateRtcLogStreamConfig(
   return rtclog_config;
 }
 
+#endif  // !defined(STREAM_AUDIO_ONLY)
+
 std::unique_ptr<rtclog::StreamConfig> CreateRtcLogStreamConfig(
     const AudioReceiveStreamInterface::Config& config) {
   auto rtclog_config = std::make_unique<rtclog::StreamConfig>();
@@ -148,6 +151,7 @@ std::unique_ptr<rtclog::StreamConfig> CreateRtcLogStreamConfig(
   return rtclog_config;
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 std::unique_ptr<VideoJitterTimingInterface> MaybeCreateVideoJitterTiming(
     const Environment& env,
     VideoJitterTimingFactory* video_timing_factory) {
@@ -156,6 +160,8 @@ std::unique_ptr<VideoJitterTimingInterface> MaybeCreateVideoJitterTiming(
   }
   return nullptr;  // DefaultVideoJitterTiming will be used.
 }
+
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 }  // namespace
 
@@ -409,7 +415,9 @@ class Call final : public webrtc::Call,
       PendingTaskSafetyFlag::CreateAttachedToTaskQueue(true, network_thread_);
   const ScopedTaskSafety task_safety_;
   ReceiveSinkRegistry receive_sink_registry_ RTC_GUARDED_BY(worker_thread_);
+#if !defined(STREAM_AUDIO_ONLY)
   const std::unique_ptr<DecodeSynchronizer> decode_sync_;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
   const int num_cpu_cores_;
   const std::unique_ptr<CallStats> call_stats_;
@@ -423,7 +431,9 @@ class Call final : public webrtc::Call,
   bool aggregate_network_up_ RTC_GUARDED_BY(worker_thread_);
 
   // Schedules nack periodic processing on behalf of all streams.
+#if !defined(STREAM_AUDIO_ONLY)
   NackPeriodicProcessor nack_periodic_processor_;
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
   // Audio, Video, and FlexFEC receive streams are owned by the client that
   // creates them.
@@ -477,7 +487,9 @@ class Call final : public webrtc::Call,
   RepeatingTaskHandle receive_side_cc_periodic_task_;
   RepeatingTaskHandle elastic_bandwidth_allocation_task_;
 
+#if !defined(STREAM_AUDIO_ONLY)
   const std::unique_ptr<SendDelayStats> video_send_delay_stats_;
+#endif  // !defined(STREAM_AUDIO_ONLY)
   const Timestamp start_of_call_;
 
   bool is_started_ RTC_GUARDED_BY(worker_thread_) = false;
@@ -678,12 +690,14 @@ Call::Call(CallConfig config,
     : env_(config.env),
       worker_thread_(config.worker_task_queue),
       network_thread_(config.network_task_queue_),
+#if !defined(STREAM_AUDIO_ONLY)
       decode_sync_(
           config.decode_metronome
               ? std::make_unique<DecodeSynchronizer>(&env_.clock(),
                                                      config.decode_metronome,
                                                      worker_thread_)
               : nullptr),
+#endif  // !defined(STREAM_AUDIO_ONLY)
       num_cpu_cores_(cpu_info::DetectNumberOfCores()),
       call_stats_(new CallStats(&env_.clock(), worker_thread_)),
       bitrate_allocator_(new BitrateAllocator(
@@ -700,7 +714,9 @@ Call::Call(CallConfig config,
                                         transport_send->packet_router()),
                        absl::bind_front(&PacketRouter::SendRemb,
                                         transport_send->packet_router())),
+#if !defined(STREAM_AUDIO_ONLY)
       video_send_delay_stats_(new SendDelayStats(&env_.clock())),
+#endif  // !defined(STREAM_AUDIO_ONLY)
       start_of_call_(env_.clock().CurrentTime()),
       transport_send_(std::move(transport_send)) {
   RTC_DCHECK(network_thread_);
@@ -891,6 +907,9 @@ webrtc::VideoSendStream* Call::CreateVideoSendStream(
     VideoEncoderConfig encoder_config,
     EncoderSwitchRequestCallback encoder_switch_request_callback,
     std::unique_ptr<FecController> fec_controller) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   TRACE_EVENT0("webrtc", "Call::CreateVideoSendStream");
   RTC_DCHECK_RUN_ON(worker_thread_);
 
@@ -930,12 +949,16 @@ webrtc::VideoSendStream* Call::CreateVideoSendStream(
   UpdateAggregateNetworkState();
 
   return send_stream;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 webrtc::VideoSendStream* Call::CreateVideoSendStream(
     webrtc::VideoSendStream::Config config,
     VideoEncoderConfig encoder_config,
     EncoderSwitchRequestCallback encoder_switch_request_callback) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   RTC_DCHECK_RUN_ON(worker_thread_);
   if (config_.fec_controller_factory) {
     RTC_LOG(LS_INFO) << "External FEC Controller will be used.";
@@ -947,9 +970,13 @@ webrtc::VideoSendStream* Call::CreateVideoSendStream(
   return CreateVideoSendStream(std::move(config), std::move(encoder_config),
                                std::move(encoder_switch_request_callback),
                                std::move(fec_controller));
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void Call::DestroyVideoSendStream(webrtc::VideoSendStream* send_stream) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   TRACE_EVENT0("webrtc", "Call::DestroyVideoSendStream");
   RTC_DCHECK(send_stream != nullptr);
   RTC_DCHECK_RUN_ON(worker_thread_);
@@ -988,10 +1015,14 @@ void Call::DestroyVideoSendStream(webrtc::VideoSendStream* send_stream) {
   // TODO(tommi): consider deleting on the same thread as runs
   // StopPermanentlyAndGetRtpStates.
   delete send_stream_impl;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 webrtc::VideoReceiveStreamInterface* Call::CreateVideoReceiveStream(
     webrtc::VideoReceiveStreamInterface::Config configuration) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   TRACE_EVENT0("webrtc", "Call::CreateVideoReceiveStream");
   RTC_DCHECK_RUN_ON(worker_thread_);
 
@@ -1026,10 +1057,14 @@ webrtc::VideoReceiveStreamInterface* Call::CreateVideoReceiveStream(
   receive_stream->SignalNetworkState(video_network_state_);
   UpdateAggregateNetworkState();
   return receive_stream;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void Call::DestroyVideoReceiveStream(
     webrtc::VideoReceiveStreamInterface* receive_stream) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   TRACE_EVENT0("webrtc", "Call::DestroyVideoReceiveStream");
   RTC_DCHECK_RUN_ON(worker_thread_);
   RTC_DCHECK(receive_stream != nullptr);
@@ -1044,10 +1079,14 @@ void Call::DestroyVideoReceiveStream(
 
   UpdateAggregateNetworkState();
   delete receive_stream_impl;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 FlexfecReceiveStream* Call::CreateFlexfecReceiveStream(
     const FlexfecReceiveStream::Config config) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   TRACE_EVENT0("webrtc", "Call::CreateFlexfecReceiveStream");
   RTC_DCHECK_RUN_ON(worker_thread_);
 
@@ -1067,9 +1106,13 @@ FlexfecReceiveStream* Call::CreateFlexfecReceiveStream(
   // TODO(brandtr): Store config in RtcEventLog here.
 
   return receive_stream;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void Call::DestroyFlexfecReceiveStream(FlexfecReceiveStream* receive_stream) {
+#if defined(STREAM_AUDIO_ONLY)
+  RTC_CHECK_NOTREACHED();
+#else
   TRACE_EVENT0("webrtc", "Call::DestroyFlexfecReceiveStream");
   RTC_DCHECK_RUN_ON(worker_thread_);
 
@@ -1084,6 +1127,7 @@ void Call::DestroyFlexfecReceiveStream(FlexfecReceiveStream* receive_stream) {
   receive_side_cc_.RemoveStream(ssrc);
 
   delete receive_stream_impl;
+#endif  // defined(STREAM_AUDIO_ONLY)
 }
 
 void Call::AddAdaptationResource(scoped_refptr<Resource> resource) {
@@ -1176,9 +1220,11 @@ void Call::SignalChannelNetworkState(MediaType media, NetworkState state) {
     UpdateAggregateNetworkState();
 
     // TODO(tommi): Is it right to do this if media == AUDIO?
+#if !defined(STREAM_AUDIO_ONLY)
     for (VideoReceiveStream2* video_receive_stream : video_receive_streams_) {
       video_receive_stream->SignalNetworkState(video_network_state_);
     }
+#endif  // !defined(STREAM_AUDIO_ONLY)
   };
 
   if (network_thread_ == worker_thread_) {
@@ -1261,7 +1307,9 @@ void Call::OnSentPacket(const SentPacketInfo& sent_packet) {
 void Call::OnSentPacket_w(const SentPacketInfo& sent_packet,
                           Timestamp sent_time) {
   RTC_DCHECK_RUN_ON(worker_thread_);
+#if !defined(STREAM_AUDIO_ONLY)
   video_send_delay_stats_->OnSentPacket(sent_packet.packet_id, sent_time);
+#endif  // !defined(STREAM_AUDIO_ONLY)
   transport_send_->OnSentPacket(sent_packet);
 }
 
@@ -1322,6 +1370,7 @@ void Call::ConfigureSync(absl::string_view sync_group) {
   AudioReceiveStreamImpl* audio_stream =
       FindAudioStreamForSyncGroup(sync_group);
 
+#if !defined(STREAM_AUDIO_ONLY)
   size_t num_synced_streams = 0;
   for (VideoReceiveStream2* video_stream : video_receive_streams_) {
     if (video_stream->sync_group() != sync_group)
@@ -1338,6 +1387,7 @@ void Call::ConfigureSync(absl::string_view sync_group) {
       video_stream->SetSync(nullptr);
     }
   }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 }
 
 void Call::DeliverRtcpPacket(CopyOnWriteBuffer packet) {
@@ -1360,20 +1410,24 @@ void Call::DeliverRtcpPacket_w(CopyOnWriteBuffer packet) {
 
   bool rtcp_delivered = false;
   std::span<const uint8_t> packet_view(packet.cdata(), packet.size());
+#if !defined(STREAM_AUDIO_ONLY)
   for (VideoReceiveStream2* stream : video_receive_streams_) {
     if (stream->DeliverRtcp(packet_view))
       rtcp_delivered = true;
   }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
   for (AudioReceiveStreamImpl* stream : audio_receive_streams_) {
     stream->DeliverRtcp(packet_view);
     rtcp_delivered = true;
   }
 
+#if !defined(STREAM_AUDIO_ONLY)
   for (VideoSendStreamImpl* stream : video_send_streams_) {
     stream->DeliverRtcp(packet);
     rtcp_delivered = true;
   }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
   for (auto& kv : audio_send_ssrcs_) {
     kv.second->DeliverRtcp(packet_view);

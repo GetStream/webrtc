@@ -48,6 +48,7 @@ jobs:
     secrets: inherit
     with:
       mode: test
+      variant: video and audio
       webrtc_ref: ${{ github.event.pull_request.head.sha || inputs.webrtc_ref }}
       ios: ${{ github.event_name == 'pull_request' && true || inputs.ios }}
       macos: ${{ github.event_name == 'pull_request' && true || inputs.macos }}

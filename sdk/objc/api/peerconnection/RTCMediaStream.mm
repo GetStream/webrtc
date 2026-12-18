@@ -13,14 +13,18 @@
 #import "RTCAudioTrack+Private.h"
 #import "RTCMediaStreamTrack+Private.h"
 #import "RTCPeerConnectionFactory+Private.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "RTCVideoTrack+Private.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 #import "helpers/NSString+StdString.h"
 
 @implementation RTC_OBJC_TYPE (RTCMediaStream) {
   RTC_OBJC_TYPE(RTCPeerConnectionFactory) * _factory;
   webrtc::Thread *_signalingThread;
   NSMutableArray *_audioTracks /* accessed on _signalingThread */;
+#if !defined(STREAM_AUDIO_ONLY)
   NSMutableArray *_videoTracks /* accessed on _signalingThread */;
+#endif  // !defined(STREAM_AUDIO_ONLY)
   webrtc::scoped_refptr<webrtc::MediaStreamInterface> _nativeMediaStream;
 }
 
@@ -43,6 +47,7 @@
   return [_audioTracks copy];
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (NSArray<RTC_OBJC_TYPE(RTCVideoTrack) *> *)videoTracks {
   if (!_signalingThread->IsCurrent()) {
     return _signalingThread->BlockingCall(
@@ -50,6 +55,7 @@
   }
   return [_videoTracks copy];
 }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 - (NSString *)streamId {
   return [NSString stringForStdString:_nativeMediaStream->id()];
@@ -65,6 +71,7 @@
   }
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (void)addVideoTrack:(RTC_OBJC_TYPE(RTCVideoTrack) *)videoTrack {
   if (!_signalingThread->IsCurrent()) {
     return _signalingThread->BlockingCall(
@@ -74,6 +81,7 @@
     [_videoTracks addObject:videoTrack];
   }
 }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 - (void)removeAudioTrack:(RTC_OBJC_TYPE(RTCAudioTrack) *)audioTrack {
   if (!_signalingThread->IsCurrent()) {
@@ -91,6 +99,7 @@
   }
 }
 
+#if !defined(STREAM_AUDIO_ONLY)
 - (void)removeVideoTrack:(RTC_OBJC_TYPE(RTCVideoTrack) *)videoTrack {
   if (!_signalingThread->IsCurrent()) {
     return _signalingThread->BlockingCall(
@@ -107,13 +116,20 @@
     [_videoTracks removeObjectAtIndex:index];
   }
 }
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 - (NSString *)description {
+#if defined(STREAM_AUDIO_ONLY)
+  return [NSString stringWithFormat:@"RTC_OBJC_TYPE(RTCMediaStream):\n%@\nA=%lu",
+                                    self.streamId,
+                                    (unsigned long)self.audioTracks.count];
+#else
   return [NSString
       stringWithFormat:@"RTC_OBJC_TYPE(RTCMediaStream):\n%@\nA=%lu\nV=%lu",
                        self.streamId,
                        (unsigned long)self.audioTracks.count,
                        (unsigned long)self.videoTracks.count];
+#endif
 }
 
 #pragma mark - Private
@@ -133,10 +149,14 @@
     _signalingThread = factory.signalingThread;
 
     webrtc::AudioTrackVector audioTracks = nativeMediaStream->GetAudioTracks();
+#if !defined(STREAM_AUDIO_ONLY)
     webrtc::VideoTrackVector videoTracks = nativeMediaStream->GetVideoTracks();
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
     _audioTracks = [NSMutableArray arrayWithCapacity:audioTracks.size()];
+#if !defined(STREAM_AUDIO_ONLY)
     _videoTracks = [NSMutableArray arrayWithCapacity:videoTracks.size()];
+#endif  // !defined(STREAM_AUDIO_ONLY)
     _nativeMediaStream = nativeMediaStream;
 
     for (auto &track : audioTracks) {
@@ -148,6 +168,7 @@
       [_audioTracks addObject:audioTrack];
     }
 
+#if !defined(STREAM_AUDIO_ONLY)
     for (auto &track : videoTracks) {
       RTC_OBJC_TYPE(RTCMediaStreamTrackType) type = RTC_OBJC_TYPE(RTCMediaStreamTrackTypeVideo);
       RTC_OBJC_TYPE(RTCVideoTrack) *videoTrack =
@@ -156,6 +177,7 @@
                                                            type:type];
       [_videoTracks addObject:videoTrack];
     }
+#endif  // !defined(STREAM_AUDIO_ONLY)
   }
   return self;
 }

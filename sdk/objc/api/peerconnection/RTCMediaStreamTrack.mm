@@ -10,7 +10,9 @@
 
 #import "RTCAudioTrack+Private.h"
 #import "RTCMediaStreamTrack+Private.h"
+#if !defined(STREAM_AUDIO_ONLY)
 #import "RTCVideoTrack+Private.h"
+#endif  // !defined(STREAM_AUDIO_ONLY)
 
 #import "helpers/NSString+StdString.h"
 
@@ -154,10 +156,12 @@ NSString * const RTC_CONSTANT_TYPE(RTCMediaStreamTrackKindVideo) =
     return [[RTC_OBJC_TYPE(RTCAudioTrack) alloc] initWithFactory:factory
                                                      nativeTrack:nativeTrack
                                                             type:RTC_OBJC_TYPE(RTCMediaStreamTrackTypeAudio)];
+#if !defined(STREAM_AUDIO_ONLY)
   } else if (nativeTrack->kind() == webrtc::MediaStreamTrackInterface::kVideoKind) {
     return [[RTC_OBJC_TYPE(RTCVideoTrack) alloc] initWithFactory:factory
                                                      nativeTrack:nativeTrack
                                                             type:RTC_OBJC_TYPE(RTCMediaStreamTrackTypeVideo)];
+#endif  // !defined(STREAM_AUDIO_ONLY)
   } else {
     return [[RTC_OBJC_TYPE(RTCMediaStreamTrack) alloc]
         initWithFactory:factory

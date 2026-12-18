@@ -6,6 +6,7 @@
 # in the file PATENTS.  All contributing project authors may
 # be found in the AUTHORS file in the root of the source tree.
 
+import("//build/config/compiler/compiler.gni")
 import("//third_party/libaom/options.gni")
 import("../webrtc.gni")
 if (is_ios) {
@@ -56,6 +57,16 @@ if (is_ios || is_mac) {
 
     if (use_clang_coverage) {
       configs = [ "//build/config/coverage:default_coverage" ]
+    }
+  }
+
+  config("stream_machine_outliner_link") {
+    # STREAM-CUSTOM: with ThinLTO the code is generated at link time, where
+    # //build/config/compiler turns the outliner off. Of two -mllvm values
+    # the last one wins, and a config comes after the default ones. Code
+    # compiled with -mno-outline (all third-party code) is still left alone.
+    if (stream_machine_outliner && use_thin_lto && current_cpu == "arm64") {
+      ldflags = [ "-Wl,-mllvm,-enable-machine-outliner=always" ]
     }
   }
 
@@ -113,6 +124,16 @@ if (is_ios || is_mac) {
       "objc/base/RTCVideoRenderer.h",
       "objc/base/RTCYUVPlanarBuffer.h",
     ]
+    if (stream_audio_only) {
+      sources = []
+      sources = [
+        "objc/base/RTCAudioRenderer.h",
+        "objc/base/RTCLogging.h",
+        "objc/base/RTCLogging.mm",
+        "objc/base/RTCMacros.h",
+        "objc/base/RTCSSLCertificateVerifier.h",
+      ]
+    }
 
     deps = [
       "../rtc_base:checks",
@@ -152,6 +173,15 @@ if (is_ios || is_mac) {
       "//third_party/abseil-cpp/absl/strings:string_view",
       "//third_party/libyuv",
     ]
+    if (stream_audio_only) {
+      sources -= [
+        "objc/helpers/AVCaptureSession+DevicePosition.h",
+        "objc/helpers/AVCaptureSession+DevicePosition.mm",
+        "objc/helpers/RTCYUVHelper.h",
+        "objc/helpers/RTCYUVHelper.mm",
+      ]
+      deps -= [ "//third_party/libyuv" ]
+    }
 
     frameworks = [
       "AVFoundation.framework",
@@ -172,7 +202,7 @@ if (is_ios || is_mac) {
         "objc/helpers/UIDevice+RTCDevice.mm",
       ]
 
-      if (target_platform != "tvos") {
+      if (target_platform != "tvos" && !stream_audio_only) {
         sources += [
           "objc/helpers/RTCCameraPreviewView.h",
           "objc/helpers/RTCCameraPreviewView.m",
@@ -752,6 +782,8 @@ if (is_ios || is_mac) {
       sources = [
         "objc/components/capturer/RTCCameraVideoCapturer.h",
         "objc/components/capturer/RTCCameraVideoCapturer.m",
+        "objc/components/capturer/RTCCameraVideoCapturerRotation.h",
+        "objc/components/capturer/RTCCameraVideoCapturerRotation.m",
         "objc/components/capturer/RTCFileVideoCapturer.h",
         "objc/components/capturer/RTCFileVideoCapturer.m",
       ]
@@ -1340,6 +1372,47 @@ if (is_ios || is_mac) {
       if (is_ios || is_mac) {
         deps += [ ":native_api_audio_device_module" ]
       }
+
+      if (stream_audio_only) {
+        sources -= [
+          "objc/api/peerconnection/RTCDataChannel+Private.h",
+          "objc/api/peerconnection/RTCDataChannel.h",
+          "objc/api/peerconnection/RTCDataChannel.mm",
+          "objc/api/peerconnection/RTCDataChannelConfiguration+Private.h",
+          "objc/api/peerconnection/RTCDataChannelConfiguration.h",
+          "objc/api/peerconnection/RTCDataChannelConfiguration.mm",
+          "objc/api/peerconnection/RTCDataPacketCryptor.h",
+          "objc/api/peerconnection/RTCDataPacketCryptor.mm",
+          "objc/api/peerconnection/RTCFrameCryptor+Private.h",
+          "objc/api/peerconnection/RTCFrameCryptor.h",
+          "objc/api/peerconnection/RTCFrameCryptor.mm",
+          "objc/api/peerconnection/RTCFrameCryptorKeyProvider+Private.h",
+          "objc/api/peerconnection/RTCFrameCryptorKeyProvider.h",
+          "objc/api/peerconnection/RTCFrameCryptorKeyProvider.mm",
+          "objc/api/peerconnection/RTCLegacyStatsReport+Private.h",
+          "objc/api/peerconnection/RTCLegacyStatsReport.h",
+          "objc/api/peerconnection/RTCLegacyStatsReport.mm",
+          "objc/api/peerconnection/RTCPeerConnection+DataChannel.mm",
+          "objc/api/peerconnection/RTCVideoTrack+Private.h",
+          "objc/api/peerconnection/RTCVideoTrack.h",
+          "objc/api/peerconnection/RTCVideoTrack.mm",
+        ]
+        deps -= [
+          ":base_native_additions_objc",
+          ":encryption_manager_objc",
+          ":file_logger_objc",
+          ":native_video",
+          ":videoframebuffer_objc",
+          ":videorendereradapter_objc",
+          ":videosource_objc",
+          ":videotoolbox_objc",
+          "../api/crypto:frame_crypto_transformer",
+          "../api/video:video_frame",
+          "../api/video:video_rtp_headers",
+          "../common_video",
+          "../modules/video_coding:video_codec_interface",
+        ]
+      }
     }
 
     if (rtc_include_tests) {
@@ -1355,6 +1428,7 @@ if (is_ios || is_mac) {
             "objc/unittests/RTCAudioSessionTest.mm",
             "objc/unittests/RTCCVPixelBuffer_xctest.mm",
             "objc/unittests/RTCCallbackLogger_xctest.m",
+            "objc/unittests/RTCCameraVideoCapturerRotationTests.m",
             "objc/unittests/RTCCameraVideoCapturerTests.mm",
             "objc/unittests/RTCCertificateTest.mm",
             "objc/unittests/RTCConfigurationTest.mm",
@@ -1497,6 +1571,69 @@ if (is_ios || is_mac) {
     bundle_data("darwin_privacy_info") {
       sources = [ "objc/PrivacyInfo.xcprivacy" ]
       outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+    }
+
+    if (stream_audio_only) {
+      # STREAM-CUSTOM: the audio-only frameworks ship no video, data channel,
+      # frame encryption, legacy stats or logger headers. macOS drops the
+      # iOS-only ones from this list. The Makefile (stream_build) looks for the
+      # name stream_audio_only_objc_headers to detect the macOS audio-only
+      # build, so keep it.
+      stream_audio_only_objc_headers = [
+        "objc/api/peerconnection/RTCAudioDeviceModule.h",
+        "objc/api/peerconnection/RTCAudioSource.h",
+        "objc/api/peerconnection/RTCAudioTrack.h",
+        "objc/api/peerconnection/RTCCertificate.h",
+        "objc/api/peerconnection/RTCConfiguration.h",
+        "objc/api/peerconnection/RTCCryptoOptions.h",
+        "objc/api/peerconnection/RTCDtlsFingerprint.h",
+        "objc/api/peerconnection/RTCDtmfSender.h",
+        "objc/api/peerconnection/RTCFieldTrials.h",
+        "objc/api/peerconnection/RTCIODevice.h",
+        "objc/api/peerconnection/RTCIceCandidate.h",
+        "objc/api/peerconnection/RTCIceCandidateErrorEvent.h",
+        "objc/api/peerconnection/RTCIceServer.h",
+        "objc/api/peerconnection/RTCMediaConstraints.h",
+        "objc/api/peerconnection/RTCMediaSource.h",
+        "objc/api/peerconnection/RTCMediaStream.h",
+        "objc/api/peerconnection/RTCMediaStreamTrack.h",
+        "objc/api/peerconnection/RTCMetrics.h",
+        "objc/api/peerconnection/RTCMetricsSampleInfo.h",
+        "objc/api/peerconnection/RTCPeerConnection.h",
+        "objc/api/peerconnection/RTCPeerConnectionFactory.h",
+        "objc/api/peerconnection/RTCPeerConnectionFactoryOptions.h",
+        "objc/api/peerconnection/RTCRtcpParameters.h",
+        "objc/api/peerconnection/RTCRtpCapabilities.h",
+        "objc/api/peerconnection/RTCRtpCodecCapability.h",
+        "objc/api/peerconnection/RTCRtpCodecParameters.h",
+        "objc/api/peerconnection/RTCRtpEncodingParameters.h",
+        "objc/api/peerconnection/RTCRtpHeaderExtension.h",
+        "objc/api/peerconnection/RTCRtpHeaderExtensionCapability.h",
+        "objc/api/peerconnection/RTCRtpParameters.h",
+        "objc/api/peerconnection/RTCRtpReceiver.h",
+        "objc/api/peerconnection/RTCRtpSender.h",
+        "objc/api/peerconnection/RTCRtpSource.h",
+        "objc/api/peerconnection/RTCRtpTransceiver.h",
+        "objc/api/peerconnection/RTCSSLAdapter.h",
+        "objc/api/peerconnection/RTCSessionDescription.h",
+        "objc/api/peerconnection/RTCStatisticsReport.h",
+        "objc/api/peerconnection/RTCTracing.h",
+        "objc/base/RTCAudioRenderer.h",
+        "objc/base/RTCLogging.h",
+        "objc/base/RTCMacros.h",
+        "objc/base/RTCSSLCertificateVerifier.h",
+        "objc/components/audio/RTCAudioBuffer.h",
+        "objc/components/audio/RTCAudioCustomProcessingDelegate.h",
+        "objc/components/audio/RTCAudioDevice.h",
+        "objc/components/audio/RTCAudioProcessingConfig.h",
+        "objc/components/audio/RTCAudioProcessingModule.h",
+        "objc/components/audio/RTCAudioSession.h",
+        "objc/components/audio/RTCAudioSessionConfiguration.h",
+        "objc/components/audio/RTCDefaultAudioProcessingModule.h",
+        "objc/components/network/RTCNetworkMonitor.h",
+        "objc/helpers/RTCDispatcher.h",
+        "objc/helpers/UIDevice+RTCDevice.h",
+      ]
     }
 
     if (is_ios) {
@@ -1646,6 +1783,13 @@ if (is_ios || is_mac) {
           ]
         }
 
+        if (stream_audio_only) {
+          # STREAM-CUSTOM: the audio-only framework ships no video, data
+          # channel, frame encryption, legacy stats or logger headers.
+          common_objc_headers = []
+          common_objc_headers = stream_audio_only_objc_headers
+        }
+
         sources = common_objc_headers
         public_headers = common_objc_headers
 
@@ -1654,6 +1798,26 @@ if (is_ios || is_mac) {
           "-install_name",
           "@rpath/$output_name.framework/$output_name",
         ]
+        if (stream_audio_only) {
+          # -all_load also loads libc++'s iostream.o, whose static initializer
+          # keeps about 100 KB of locale code alive. -ObjC, which every iOS
+          # link gets, loads the objects with Obj-C classes and categories.
+          # What it misses are the exported C functions and constants that
+          # nothing references; they are all in this archive.
+          ldflags -= [ "-all_load" ]
+          ldflags += [ "-Wl,-force_load," + rebase_path(
+                           "$target_out_dir/libpeerconnectionfactory_base_objc.a",
+                           root_build_dir) ]
+
+          # Wrapper SDKs rename the framework after the build, for example
+          # stream-video-swift-webrtc ships it as StreamWebRTCAudioOnly, and
+          # install_name_tool rewrites the install name to the longer name. The
+          # smaller audio-only binary can leave too little room after its load
+          # commands: on the x86_64 simulator slice only 16 bytes, and
+          # install_name_tool then fails with "larger updated load commands do
+          # not fit". Reserve the room for any install name.
+          ldflags += [ "-Wl,-headerpad_max_install_names" ]
+        }
 
         deps = [
           ":audio_objc",
@@ -1669,7 +1833,18 @@ if (is_ios || is_mac) {
           ":videocodec_objc",
           ":videotoolbox_objc",
         ]
-        if (!build_with_chromium) {
+        if (stream_audio_only) {
+          deps -= [
+            ":default_codec_factory_objc",
+            ":metal_objc",
+            ":native_video",
+            ":simulcast",
+            ":videocapture_objc",
+            ":videocodec_objc",
+            ":videotoolbox_objc",
+          ]
+        }
+        if (!build_with_chromium && !stream_audio_only) {
           deps += [
             ":callback_logger_objc",
             ":file_logger_objc",
@@ -1687,6 +1862,7 @@ if (is_ios || is_mac) {
         configs = [
           "..:common_objc",
           ":used_from_extension",
+          ":stream_machine_outliner_link",
         ]
 
         public_configs = [ ":common_config_objc" ]
@@ -1846,6 +2022,34 @@ if (is_ios || is_mac) {
             "objc/api/peerconnection/RTCFileLogger.h",
           ]
         }
+        if (stream_audio_only) {
+          # STREAM-CUSTOM: the audio-only framework ships no video, data
+          # channel, frame encryption, legacy stats or logger headers, and
+          # none of the iOS-only audio session and device headers.
+          sources = []
+          sources = stream_audio_only_objc_headers - [
+                      "objc/components/audio/RTCAudioSession.h",
+                      "objc/components/audio/RTCAudioSessionConfiguration.h",
+                      "objc/components/network/RTCNetworkMonitor.h",
+                      "objc/helpers/UIDevice+RTCDevice.h",
+                    ]
+
+          # -all_load also loads libc++'s iostream.o, whose static initializer
+          # keeps about 100 KB of locale code alive. -ObjC, which every macOS
+          # link gets, loads the objects with Obj-C classes and categories.
+          # What it misses are the exported C functions and constants that
+          # nothing references; they are all in this archive.
+          #
+          # Wrapper SDKs rename the framework after the build, and
+          # install_name_tool rewrites the install name to the longer name.
+          # Reserve the room for any install name.
+          ldflags = [
+            "-Wl,-force_load," + rebase_path(
+                    "$target_out_dir/libpeerconnectionfactory_base_objc.a",
+                    root_build_dir),
+            "-Wl,-headerpad_max_install_names",
+          ]
+        }
 
         deps = [
           ":base_objc",
@@ -1861,7 +2065,19 @@ if (is_ios || is_mac) {
           ":videocodec_objc",
           ":videotoolbox_objc",
         ]
-        if (!build_with_chromium) {
+        if (stream_audio_only) {
+          deps -= [
+            ":default_codec_factory_objc",
+            ":desktopcapture_objc",
+            ":metal_objc",
+            ":native_video",
+            ":simulcast",
+            ":videocapture_objc",
+            ":videocodec_objc",
+            ":videotoolbox_objc",
+          ]
+        }
+        if (!build_with_chromium && !stream_audio_only) {
           deps += [
             ":callback_logger_objc",
             ":file_logger_objc",
@@ -1874,8 +2090,14 @@ if (is_ios || is_mac) {
           "CoreMedia.framework",
           "OpenGL.framework",
         ]
+        if (stream_audio_only) {
+          frameworks -= [ "OpenGL.framework" ]
+        }
 
         configs = [ "..:common_objc" ]
+        if (stream_audio_only) {
+          configs += [ ":stream_machine_outliner_link" ]
+        }
 
         public_configs = [ ":common_config_objc" ]
       }
@@ -1932,6 +2154,15 @@ if (is_ios || is_mac) {
         "objc/native/api/video_renderer.h",
         "objc/native/api/video_renderer.mm",
       ]
+      if (stream_audio_only) {
+        sources = []
+        sources = [
+          "objc/native/api/network_monitor_factory.h",
+          "objc/native/api/network_monitor_factory.mm",
+          "objc/native/api/ssl_certificate_verifier.h",
+          "objc/native/api/ssl_certificate_verifier.mm",
+        ]
+      }
 
       configs += [ "..:common_objc" ]
 
@@ -1958,6 +2189,18 @@ if (is_ios || is_mac) {
         "../rtc_base:threading",
         "//third_party/abseil-cpp/absl/memory",
       ]
+      if (stream_audio_only) {
+        deps -= [
+          ":native_video",
+          ":videoframebuffer_objc",
+          "../api:video_track_source_proxy_factory",
+          "../api/video:video_frame",
+          "../api/video:video_rtp_headers",
+          "../api/video_codecs:video_codecs_api",
+          "../common_video",
+          "../pc:video_track_source_proxy",
+        ]
+      }
       if (is_ios) {
         deps += [ ":native_network_monitor" ]
       }

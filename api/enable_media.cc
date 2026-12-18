@@ -20,7 +20,11 @@
 #include "call/call.h"
 #include "call/call_config.h"
 #include "media/base/media_engine.h"
+#if defined(STREAM_AUDIO_ONLY)
+#include "media/engine/null_webrtc_video_engine.h"
+#else
 #include "media/engine/webrtc_video_engine.h"
+#endif
 #include "media/engine/webrtc_voice_engine.h"
 #include "pc/media_factory.h"
 
@@ -50,9 +54,13 @@ class MediaFactoryImpl : public MediaFactory {
         env, std::move(deps.adm), std::move(deps.audio_encoder_factory),
         std::move(deps.audio_decoder_factory), std::move(deps.audio_mixer),
         std::move(audio_processing), std::move(deps.audio_frame_processor));
+#if defined(STREAM_AUDIO_ONLY)
+    auto video_engine = std::make_unique<NullWebRtcVideoEngine>();
+#else
     auto video_engine = std::make_unique<WebRtcVideoEngine>(
         std::move(deps.video_encoder_factory),
         std::move(deps.video_decoder_factory), env.field_trials());
+#endif
     return std::make_unique<CompositeMediaEngine>(std::move(audio_engine),
                                                   std::move(video_engine));
   }
