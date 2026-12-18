@@ -54,9 +54,9 @@ Package and Release produce upstream artifacts: `WebRTC.xcframework`,
 Every Android build runs two jobs. One packages `libwebrtc.aar`. The other
 sets `ANDROID_NAMESPACE=io.getstream.webrtc`, which rewrites the Java package,
 JNI symbols, and `libjingle_peerconnection_so` before `make build android`,
-then packages `libwebrtc-repackaged.aar`. The WebRTC GitHub release keeps
-`libwebrtc.aar`. Release sends `libwebrtc-repackaged.aar` to
-stream-video-android-webrtc. `make rename` remains an optional local command;
+then packages `libwebrtc-repackaged.aar`. The WebRTC GitHub release holds
+both. stream-video-android-webrtc publishes them from there, in one
+`variant=all` run. `make rename` remains an optional local command;
 the workflows do not call it.
 
 ## Audio-only Apple build
@@ -99,7 +99,8 @@ codec JNI targets for stubs under `stream_audio_only`, so the Java API and
 `audio-only-products-android` and `audio-only-products-android-repackaged`)
 pulls the build cache `webrtc-build-cache-release-android-audio-only` (members
 `out/audio-only/android-*`; only Update WebRTC Build Cache pushes it), and
-Release attaches `libwebrtc-audio-only.aar`.
+Release attaches `libwebrtc-audio-only.aar` and
+`libwebrtc-repackaged-audio-only.aar`.
 
 ## CI inputs
 
@@ -148,7 +149,7 @@ A release that builds only some products copies the others from the latest
 non-draft, non-pre-release release of the same major.minor (the `github_release`
 job, `fill` step; it warns and publishes partially when there is none). The
 copies are not attested again. The downstream triggers follow the files the
-release holds: `WebRTC.xcframework.zip` triggers Swift, `libwebrtc.aar` Android.
+release holds: `WebRTC.xcframework.zip` triggers Swift, any Android AAR Android.
 
 `make sbom` writes a CycloneDX 1.6 SBOM of the third-party code a build links
 (`SBOM=path`, default `$(PRODUCTS)/sbom-<platform>.cdx.json`). It asks
@@ -158,8 +159,8 @@ host-toolchain deps, and reads each library's `README.chromium` and its pin in
 Package job merges them per release file with `sbom.py finalize`, which adds the
 file's SHA-256, and uploads `final-sbom`. Release attaches
 `webrtc-apple.cdx.json`, `webrtc-android.cdx.json` and
-`webrtc-android-repackaged.cdx.json` (the AAR stream-video-android-webrtc
-releases) and attests the first two as SBOMs of their binaries. Every SBOM step
+`webrtc-android-repackaged.cdx.json` and attests each as the SBOM of its
+binary. Every SBOM step
 has `continue-on-error`, so it never blocks a release. The names carry no
 version, so they survive promote-release.
 

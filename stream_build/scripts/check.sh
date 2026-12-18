@@ -882,7 +882,7 @@ for workflow in "$gha/workflows/_make.yml" "$gha/workflows/promote-release.yml";
   grep -q 'repositories: stream-video-swift-webrtc' "$workflow"
   grep -q 'repositories: stream-video-android-webrtc' "$workflow"
   grep -q 'permission-actions: write' "$workflow"
-  grep -q 'permission-contents: write' "$workflow"
+  ! grep -q 'permission-contents' "$workflow"
   grep -q 'steps.swift-token.outputs.token' "$workflow"
   grep -q 'steps.android-token.outputs.token' "$workflow"
   grep -q '^  trigger_swift_release:' "$workflow"
@@ -1257,8 +1257,18 @@ grep -q 'final-android/libwebrtc.aar' "$gha/workflows/_make.yml"
 grep -q 'release_ref="$(git -C src rev-parse HEAD)"' "$gha/workflows/_make.yml"
 grep -q -- '--target "${release_ref}"' "$gha/workflows/_make.yml"
 ! grep -q 'RELEASE_REF:' "$gha/workflows/_make.yml"
-grep -q 'variant=repackaged' "$gha/workflows/promote-release.yml"
-grep -q 'promote_from_upstream_tag' "$gha/workflows/promote-release.yml"
+# Release attaches every Android AAR; stream-video-android-webrtc publishes them in one variant=all run.
+grep -q 'final-android/libwebrtc-repackaged-audio-only.aar' "$gha/workflows/_make.yml"
+grep -q '"libwebrtc-repackaged.aar webrtc-android-repackaged.cdx.json"' "$gha/workflows/_make.yml"
+grep -q '"libwebrtc-repackaged-audio-only.aar"' "$gha/workflows/_make.yml"
+for workflow in "$gha/workflows/_make.yml" "$gha/workflows/promote-release.yml"; do
+  [[ "$(grep -c 'repo GetStream/stream-video-android-webrtc' "$workflow")" == 1 ]] || {
+    echo "${workflow} must trigger stream-video-android-webrtc exactly once" >&2
+    exit 1
+  }
+  grep -q 'variant=all' "$workflow"
+  ! grep -qE 'variant=(default|repackaged)|promote_from_upstream_tag|release create "\$\{android_tag\}"' "$workflow"
+done
 ! grep -q 'android_namespace:' "$gha/workflows/build.yml"
 ! grep -q 'android_namespace:' "$gha/workflows/package.yml"
 ! grep -q 'android_namespace:' "$gha/workflows/release.yml"
