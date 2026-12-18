@@ -58,6 +58,23 @@ static IMP ReplaceEngineStart(BOOL (^startSucceeds)(void), IMP *replacement) {
   return original;
 }
 
+// The factory initializes its audio device module only when a peer connection
+// takes the media engine. Keep the returned connection open while the test
+// calls the module, and close it at the end.
+static RTC_OBJC_TYPE(RTCPeerConnection) *
+    OpenPeerConnection(RTC_OBJC_TYPE(RTCPeerConnectionFactory) * factory) {
+  RTC_OBJC_TYPE(RTCConfiguration) *config =
+      [[RTC_OBJC_TYPE(RTCConfiguration) alloc] init];
+  config.sdpSemantics = RTCSdpSemanticsUnifiedPlan;
+  RTC_OBJC_TYPE(RTCMediaConstraints) *constraints =
+      [[RTC_OBJC_TYPE(RTCMediaConstraints) alloc]
+          initWithMandatoryConstraints:nil
+                   optionalConstraints:nil];
+  return [factory peerConnectionWithConfiguration:config
+                                      constraints:constraints
+                                         delegate:nil];
+}
+
 static void RestoreEngineStart(IMP original, IMP replacement) {
   Method method = class_getInstanceMethod([AVAudioEngine class],
                                           @selector(startAndReturnError:));
@@ -433,6 +450,8 @@ static void RestoreEngineStart(IMP original, IMP replacement) {
   RTC_OBJC_TYPE(RTCAudioDeviceModule) *audioDeviceModule =
       factory.audioDeviceModule;
 
+  RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection = OpenPeerConnection(factory);
+  XCTAssertNotNil(peerConnection);
   XCTAssertEqual(0, [audioDeviceModule initPlayout]);
 
   // Make every engine start fail, and restore the original right after the
@@ -471,6 +490,7 @@ static void RestoreEngineStart(IMP original, IMP replacement) {
   }
 
   XCTAssertEqual(0, [audioDeviceModule stopPlayout]);
+  [peerConnection close];
 
   if (!TARGET_OS_SIMULATOR) {
     XCTAssertTrue([session
@@ -493,6 +513,8 @@ static void RestoreEngineStart(IMP original, IMP replacement) {
   RTC_OBJC_TYPE(RTCAudioDeviceModule) *audioDeviceModule =
       factory.audioDeviceModule;
 
+  RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection = OpenPeerConnection(factory);
+  XCTAssertNotNil(peerConnection);
   XCTAssertEqual(0, [audioDeviceModule initPlayout]);
 
   // The first start pretends to succeed without starting a real engine, so
@@ -558,6 +580,7 @@ static void RestoreEngineStart(IMP original, IMP replacement) {
   XCTAssertEqual(0, stopResult);
   XCTAssertEqual(attemptsBeforeStop, attemptsAfterStop);
   XCTAssertFalse(audioDeviceModule.isPlaying);
+  [peerConnection close];
 }
 
 @end
