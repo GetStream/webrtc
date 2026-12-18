@@ -451,7 +451,12 @@ static void RestoreEngineStart(IMP original, IMP replacement) {
       factory.audioDeviceModule;
 
   RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection = OpenPeerConnection(factory);
-  XCTAssertNotNil(peerConnection);
+  if (peerConnection == nil) {
+    // Without a connection the module is not initialized, and initPlayout would
+    // crash on a DCHECK instead of failing the test.
+    XCTFail(@"Could not open a peer connection");
+    return;
+  }
   XCTAssertEqual(0, [audioDeviceModule initPlayout]);
 
   // Make every engine start fail, and restore the original right after the
@@ -514,7 +519,12 @@ static void RestoreEngineStart(IMP original, IMP replacement) {
       factory.audioDeviceModule;
 
   RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection = OpenPeerConnection(factory);
-  XCTAssertNotNil(peerConnection);
+  if (peerConnection == nil) {
+    // Without a connection the module is not initialized, and initPlayout would
+    // crash on a DCHECK instead of failing the test.
+    XCTFail(@"Could not open a peer connection");
+    return;
+  }
   XCTAssertEqual(0, [audioDeviceModule initPlayout]);
 
   // The first start pretends to succeed without starting a real engine, so
