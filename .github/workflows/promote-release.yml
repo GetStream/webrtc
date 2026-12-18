@@ -319,16 +319,28 @@ jobs:
           printf 'Promoted release: %s\n' "${release_url}" \
             >> "${GITHUB_STEP_SUMMARY}"
 
-  trigger_downstream_releases:
-    name: Trigger downstream WebRTC releases
+  # Separate jobs: a Swift failure does not skip Android, or the reverse.
+  # Fine-grained PATs cannot call the GitHub API for this org. The Swift
+  # SDKs mint an app token for the same reason; these jobs use the WebRTC bot.
+  trigger_swift_release:
+    name: Trigger stream-video-swift-webrtc release
     needs: promote
-    if: ${{ always() && !cancelled() && needs.promote.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.promote.result == 'success' && needs.promote.outputs.trigger_swift == 'true' }}
     runs-on: { group: github-public-amd64 }
     steps:
+      - name: Generate Swift WebRTC bot token
+        id: swift-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: stream-video-swift-webrtc
+          permission-actions: write
+
       - name: Trigger stream-video-swift-webrtc release
-        if: ${{ needs.promote.outputs.trigger_swift == 'true' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.swift-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           IS_PRERELEASE: "false"
         run: |
@@ -339,10 +351,26 @@ jobs:
             --field "webrtc_release_url=${webrtc_release_url}" \
             --field "pre_release=${IS_PRERELEASE}"
 
+  trigger_android_release:
+    name: Trigger stream-video-android-webrtc release
+    needs: promote
+    if: ${{ always() && !cancelled() && needs.promote.result == 'success' && needs.promote.outputs.trigger_android == 'true' }}
+    runs-on: { group: github-public-amd64 }
+    steps:
+      - name: Generate Android WebRTC bot token
+        id: android-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: stream-video-android-webrtc
+          permission-contents: write
+          permission-actions: write
+
       - name: Trigger stream-video-android-webrtc release
-        if: ${{ needs.promote.outputs.trigger_android == 'true' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           IS_PRERELEASE: "false"
           ANDROID_WORKFLOW_REF: ${{ inputs.android_workflow_ref }}
@@ -362,9 +390,9 @@ jobs:
           gh "${trigger_args[@]}"
 
       - name: Trigger repackaged stream-video-android-webrtc release
-        if: ${{ needs.promote.outputs.trigger_android == 'true' }}
+        if: ${{ !cancelled() && steps.android-token.outcome == 'success' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           SOURCE_TAG: ${{ needs.promote.outputs.source_tag }}
           IS_PRERELEASE: "false"

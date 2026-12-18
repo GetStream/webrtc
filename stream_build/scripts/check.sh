@@ -862,7 +862,7 @@ if grep -q 'push-build-cache' "$gha/workflows/_make.yml"; then
   exit 1
 fi
 # A release that builds only some products fills in the rest from the latest same major.minor release.
-fill_text="$(sed -n '/^  github_release:/,/^  trigger_downstream_releases:/p' "$gha/workflows/_make.yml")"
+fill_text="$(sed -n '/^  github_release:/,/^  trigger_swift_release:/p' "$gha/workflows/_make.yml")"
 [[ "$fill_text" == *'id: fill'* ]]
 [[ "$fill_text" == *'sort -V'* ]]
 [[ "$fill_text" == *'--dir fill-assets'* ]]
@@ -874,6 +874,22 @@ fill_text="$(sed -n '/^  github_release:/,/^  trigger_downstream_releases:/p' "$
 [[ "$(printf '%s\n' "$fill_text" | grep 'subject-path')" != *fill-assets* ]]
 grep -q "needs.github_release.outputs.trigger_swift == 'true'" "$gha/workflows/_make.yml"
 grep -q "needs.github_release.outputs.trigger_android == 'true'" "$gha/workflows/_make.yml"
+# Downstream releases use the WebRTC bot app. A fine-grained PAT is rejected.
+for workflow in "$gha/workflows/_make.yml" "$gha/workflows/promote-release.yml"; do
+  grep -q 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc' "$workflow"
+  grep -q 'vars.WEBRTC_BOT_CLIENT_ID' "$workflow"
+  grep -q 'secrets.WEBRTC_BOT_PRIVATE_KEY' "$workflow"
+  grep -q 'repositories: stream-video-swift-webrtc' "$workflow"
+  grep -q 'repositories: stream-video-android-webrtc' "$workflow"
+  grep -q 'permission-actions: write' "$workflow"
+  grep -q 'permission-contents: write' "$workflow"
+  grep -q 'steps.swift-token.outputs.token' "$workflow"
+  grep -q 'steps.android-token.outputs.token' "$workflow"
+  grep -q '^  trigger_swift_release:' "$workflow"
+  grep -q '^  trigger_android_release:' "$workflow"
+  ! grep -q 'CROSS_REPO_TRIGGER_RELEASE_TOKEN' "$workflow"
+  ! grep -Eq 'needs:.*trigger_(swift|android)_release' "$workflow"
+done
 
 if grep -qE 'make rename |final-(apple|android)-renamed|StreamWebRTC\.xcframework|libwebrtc-renamed\.aar' \
   "$gha/workflows/_make.yml"; then
