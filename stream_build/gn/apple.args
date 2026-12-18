@@ -5,3 +5,13 @@ enable_dsyms = true
 enable_stripping = true
 rtc_libvpx_build_vp9 = true
 use_rtti = false
+# Size: drop features the Apple SDK does not use. Together with rtc_rust they
+# save about 0.8 MB on the ios-arm64 slice.
+# Protobuf only serves the RTC event log and AEC dumps.
+rtc_enable_protobuf = false
+# Rust only parses the corruption-detection RTP header extension, which has a
+# C++ fallback.
+rtc_rust = false
+rtc_disable_check_msg = true
+rtc_disable_metrics = true
+rtc_disable_trace_events = true
