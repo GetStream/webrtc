@@ -1512,12 +1512,37 @@ jobs:
     if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.github_release.result == 'success' }}
     runs-on: { group: github-public-amd64 }
     steps:
+      # Fine-grained PATs cannot call the GitHub API for this org. The Swift
+      # SDKs mint an app token for the same reason; this job uses the WebRTC bot.
       # Gated on the release files, not the inputs: a release that fills in
       # WebRTC.xcframework.zip or libwebrtc.aar from an earlier release still triggers.
-      - name: Trigger stream-video-swift-webrtc release
+      - name: Generate Swift WebRTC bot token
+        id: swift-token
         if: ${{ needs.github_release.outputs.trigger_swift == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: stream-video-swift-webrtc
+          permission-actions: write
+
+      - name: Generate Android WebRTC bot token
+        id: android-token
+        if: ${{ !cancelled() && (needs.github_release.outputs.trigger_android == 'true' || (inputs.android && needs.plan.outputs.build_video_and_audio == 'true')) }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: stream-video-android-webrtc
+          permission-contents: write
+          permission-actions: write
+
+      - name: Trigger stream-video-swift-webrtc release
+        if: ${{ !cancelled() && steps.swift-token.outcome == 'success' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.swift-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           IS_PRERELEASE: ${{ inputs.prerelease }}
         run: |
@@ -1529,9 +1554,9 @@ jobs:
             --field "pre_release=${IS_PRERELEASE}"
 
       - name: Trigger stock stream-video-android-webrtc release
-        if: ${{ needs.github_release.outputs.trigger_android == 'true' }}
+        if: ${{ !cancelled() && steps.android-token.outcome == 'success' && needs.github_release.outputs.trigger_android == 'true' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           IS_PRERELEASE: ${{ inputs.prerelease }}
           ANDROID_WORKFLOW_REF: ${{ inputs.android_workflow_ref }}
@@ -1551,16 +1576,17 @@ jobs:
           gh "${trigger_args[@]}"
 
       - name: Download repackaged Android AAR
-        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
+        id: repackaged-aar
+        if: ${{ !cancelled() && steps.android-token.outcome == 'success' && inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: products-android-repackaged
           path: repackaged
 
       - name: Send repackaged AAR to stream-video-android-webrtc
-        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
+        if: ${{ !cancelled() && steps.repackaged-aar.outcome == 'success' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.CROSS_REPO_TRIGGER_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           IS_PRERELEASE: ${{ inputs.prerelease }}
           ANDROID_WORKFLOW_REF: ${{ inputs.android_workflow_ref }}
