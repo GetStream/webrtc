@@ -365,7 +365,7 @@ rewrite-android-namespace: require-src
 	@case "$(ANDROID_NAMESPACE)" in \
 	  org.webrtc) ;; \
 	  io.getstream.webrtc) \
-	    $(SCRIPTS)/rewrite-android-namespace.sh --src "$(WEBRTC_SRC)" --no-backup ;; \
+	    $(SCRIPTS)/rewrite-android-namespace.sh --src "$(WEBRTC_SRC)" --no-backup $(if $(filter 1,$(STREAM_REWRITE_KEEP_MTIMES)),--keep-mtimes) ;; \
 	  *) echo "ANDROID_NAMESPACE must be org.webrtc or io.getstream.webrtc (got '$(ANDROID_NAMESPACE)')"; exit 1 ;; \
 	esac
 

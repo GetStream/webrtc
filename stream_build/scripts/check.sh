@@ -764,9 +764,12 @@ grep -q 'name: audio-only-products-macos$' "$gha/workflows/_make.yml"
 package_if="$(sed -n '/^  package:/,/^    runs-on:/p' "$gha/workflows/_make.yml" | grep -m1 '^    if:')"
 [[ "$package_if" == *"needs.plan.result == 'success'"* && "$package_if" != *"build_ios.result == 'success'"* ]]
 # Windows' audio-only job has the same host check as the video and audio one.
-[[ "$(grep -c 'name: Check Windows WebRTC host' "$gha/workflows/_make.yml")" == 2 ]]
-# Every audio-only package step checks the dSYMs zip, which if-no-files-found would not.
-[[ "$(grep -c 'WebRTC.xcframework.zip WebRTC.dSYMs.zip; do' "$gha/workflows/_make.yml")" == 2 ]]
+[[ "$(sed -n '/^  build_windows_audio_only:/,/^  package:/p' "$gha/workflows/_make.yml")" == *'name: Check Windows WebRTC host'* ]]
+# Audio-only dSYMs follow the video and audio gate (release only): the package step checks the zip, which
+# if-no-files-found would not, and a separate upload carries it.
+[[ "$(grep -c 'if \[\[ "${CONFIG}" == release \]\]; then' "$gha/workflows/_make.yml")" == 3 ]]
+[[ "$(grep -c "name: audio-only-products-.*-dsyms" "$gha/workflows/_make.yml")" == 2 ]]
+[[ "$(grep -c "if: \${{ inputs.config == 'release' && (inputs.mode == 'package' || inputs.mode == 'release') }}" "$gha/workflows/_make.yml")" == 4 ]]
 grep -q 'name: sbom-part-macos-audio-only$' "$gha/workflows/_make.yml"
 grep -q 'sbom-part-macos-audio-only/macos-audio-only.cdx.json' "$gha/workflows/_make.yml"
 grep -q 'needs: \[plan, build_ios, build_ios_audio_only, build_macos, build_macos_audio_only, build_android, build_android_audio_only, build_windows, build_windows_audio_only\]' "$gha/workflows/_make.yml"
@@ -774,7 +777,7 @@ grep -q '(inputs.ios || inputs.macos) && fromJSON' "$gha/workflows/_make.yml"
 # The audio-only AAR comes from build_android_audio_only (both namespaces, no build cache push).
 android_job="$(sed -n "/^  build_android_audio_only:/,/^  test_ios:\$/p" "$gha/workflows/_make.yml" | sed '$d')"
 [[ "$android_job" == *"inputs.android && needs.plan.outputs.build_audio_only == 'true'"* ]]
-[[ "$android_job" == *'CONFIG: release'* ]]
+[[ "$android_job" == *'CONFIG: ${{ inputs.config }}'* && "$android_job" == *'configuration: ${{ inputs.config }}'* ]]
 [[ "$android_job" == *'AUDIO_ONLY: "1"'* ]]
 [[ "$android_job" == *"'audio-only-products-android'"* ]]
 [[ "$android_job" == *'kind: audio-only'* && "$android_job" == *'platform: android'* ]]
@@ -788,13 +791,18 @@ fi
 grep -q 'pattern: audio-only-products-\*' "$gha/workflows/_make.yml"
 grep -q 'path: combine-in-audio-only' "$gha/workflows/_make.yml"
 grep -q -- '--new WebRTCAudioOnly' "$gha/workflows/_make.yml"
+# The audio-only jobs follow the config input, like the video and audio ones: none hardcodes release.
+if grep -q 'CONFIG: release\|configuration: release' "$gha/workflows/_make.yml"; then
+  echo "_make.yml must pass inputs.config, not release, to the build and the cache" >&2
+  exit 1
+fi
 # Both audio-only jobs pull the audio-only build cache and never push.
 for job in build_ios_audio_only build_macos_audio_only; do
   job_text="$(sed -n "/^  $job:/,/^  build_[a-z_]*:\$/p" "$gha/workflows/_make.yml" | sed '$d')"
   [[ "$job_text" == *'kind: audio-only'* ]]
   [[ "$job_text" == *'pull-build-cache'* ]]
   [[ "$job_text" != *'push-build-cache'* ]]
-  [[ "$job_text" == *'CONFIG: release'* ]]
+  [[ "$job_text" == *'configuration: ${{ inputs.config }}'* && "$job_text" == *'CONFIG: ${{ inputs.config }}'* ]]
   [[ "$job_text" == *'AUDIO_ONLY: "1"'* ]]
 done
 # Platforms and the variant are a cross product: video and audio builds and tests need the platform and
@@ -809,7 +817,7 @@ done
 # The variant becomes the two flags once, in the plan job. No other job reads it.
 grep -q "build_video_and_audio: \${{ inputs.variant == 'video and audio' || inputs.variant == 'all' }}" "$gha/workflows/_make.yml"
 grep -q "build_audio_only: \${{ inputs.variant == 'audio only' || inputs.variant == 'all' }}" "$gha/workflows/_make.yml"
-[[ "$(grep -c 'inputs.variant' "$gha/workflows/_make.yml")" == 4 ]]
+[[ "$(grep -c 'inputs.variant' "$gha/workflows/_make.yml")" == 3 ]]
 for wf in build package release; do
   grep -q 'description: "Which products to build for the selected platforms. video and audio: the WebRTC products (WebRTC.xcframework, AAR, Windows libs). audio only: the audio-only products (WebRTCAudioOnly for iOS, Catalyst and macOS; the audio-only AAR for Android). all: both."' "$gha/workflows/$wf.yml"
   variant_text="$(sed -n '/^      variant:$/,/^        default:/p' "$gha/workflows/$wf.yml")"
@@ -850,7 +858,7 @@ fi
 [[ "$(job_if build_windows_audio_only)" == *"&& inputs.windows && needs.plan.outputs.build_audio_only == 'true' }}" ]]
 for job in build_android_audio_only build_windows_audio_only; do
   job_text="$(sed -n "/^  $job:/,/^  [a-z_]*:\$/p" "$gha/workflows/_make.yml" | sed '$d')"
-  [[ "$job_text" == *'AUDIO_ONLY: "1"'* && "$job_text" == *'CONFIG: release'* && "$job_text" != *'push-build-cache'* ]]
+  [[ "$job_text" == *'AUDIO_ONLY: "1"'* && "$job_text" == *'CONFIG: ${{ inputs.config }}'* && "$job_text" != *'push-build-cache'* ]]
 done
 grep -q 'needs: \[plan, build_ios, build_ios_audio_only, build_macos, build_macos_audio_only, build_android, build_android_audio_only, build_windows, build_windows_audio_only\]' "$gha/workflows/_make.yml"
 # Every xcframework is checked for its slices before it ships: WebRTC.xcframework and the audio-only one.
@@ -1456,11 +1464,40 @@ fi
 # The audio-only build cache has its own images and members, apart from production.
 [[ "$("$cache_sh" build-image-for ios release audio-only)" == "ghcr.io/getstream/webrtc-build-cache-release-ios-audio-only" ]]
 [[ "$("$cache_sh" build-image-for macos release audio-only)" == "ghcr.io/getstream/webrtc-build-cache-release-macos-audio-only" ]]
+[[ "$("$cache_sh" build-image-for ios debug audio-only)" == "ghcr.io/getstream/webrtc-build-cache-debug-ios-audio-only" ]]
+[[ "$("$cache_sh" build-image-for android debug audio-only)" == "ghcr.io/getstream/webrtc-build-cache-debug-android-audio-only" ]]
 [[ "$("$cache_sh" build-members-for ios audio-only)" == "out/audio-only/ios-* out/audio-only/catalyst-*" ]]
 [[ "$("$cache_sh" build-members-for macos audio-only)" == "out/audio-only/macos-*" ]]
 [[ "$("$cache_sh" build-image-for android release audio-only)" == "ghcr.io/getstream/webrtc-build-cache-release-android-audio-only" ]]
+# io.getstream.webrtc has its own android images; org.webrtc keeps its names.
+[[ "$("$cache_sh" build-image-for android release production org.webrtc)" == "ghcr.io/getstream/webrtc-build-cache-release-android" ]]
+[[ "$("$cache_sh" build-image-for android release production '')" == "ghcr.io/getstream/webrtc-build-cache-release-android" ]]
+[[ "$("$cache_sh" build-image-for android debug production io.getstream.webrtc)" == "ghcr.io/getstream/webrtc-build-cache-debug-android-repackaged" ]]
+[[ "$("$cache_sh" build-image-for android release audio-only io.getstream.webrtc)" == "ghcr.io/getstream/webrtc-build-cache-release-android-repackaged-audio-only" ]]
+[[ "$("$cache_sh" build-image-for android debug audio-only io.getstream.webrtc)" == "ghcr.io/getstream/webrtc-build-cache-debug-android-repackaged-audio-only" ]]
+for bad in "ios release production io.getstream.webrtc" "android debug test io.getstream.webrtc" "android release production com.example"; do
+  # shellcheck disable=SC2086
+  if "$cache_sh" build-image-for $bad >/dev/null 2>&1; then
+    echo "expected build-image-for $bad to be rejected" >&2
+    exit 1
+  fi
+done
+# The rewrite keeps mtimes only when asked: pull-build-cache sets STREAM_REWRITE_KEEP_MTIMES for a restored
+# io.getstream.webrtc cache after aging the sources; the Makefile turns it into --keep-mtimes; local builds never set it.
+[[ "$("${layout_make[@]}" -n rewrite-android-namespace ANDROID_NAMESPACE=io.getstream.webrtc)" != *--keep-mtimes* ]]
+[[ "$(STREAM_REWRITE_KEEP_MTIMES=1 "${layout_make[@]}" -n rewrite-android-namespace ANDROID_NAMESPACE=io.getstream.webrtc)" == *--keep-mtimes* ]]
+keep_step="$(sed -n '/name: Align source timestamps/,$p' "$gha/actions/pull-build-cache/action.yml")"
+[[ "$(grep -c 'STREAM_REWRITE_KEEP_MTIMES' <<<"$keep_step")" == 1 ]]
+[[ "$keep_step" == *'if [[ "${NAMESPACE}" == io.getstream.webrtc ]]; then'* ]]
+# It is set after the sources were aged, never before the early exits for a miss, a failed fetch or a DEPS change.
+[[ "$keep_step" == *"DEPS changed"*"xargs -0 touch -h -t 200001010000"*"STREAM_REWRITE_KEEP_MTIMES"* ]]
+! grep -rq 'STREAM_REWRITE_KEEP_MTIMES' "$gha/workflows"
+# Both Android build jobs pull the image of their own namespace.
+[[ "$(grep -c 'namespace: \${{ matrix.android_namespace }}' "$gha/workflows/_make.yml")" == 2 ]]
+grep -q 'NAMESPACE: \${{ inputs.namespace }}' "$gha/actions/pull-build-cache/action.yml"
+grep -q 'NAMESPACE: \${{ inputs.namespace }}' "$gha/actions/push-build-cache/action.yml"
 [[ "$("$cache_sh" build-members-for android audio-only)" == "out/audio-only/android-*" ]]
-for bad in "windows release audio-only" "ios debug audio-only"; do
+for bad in "windows release audio-only" "windows debug audio-only"; do
   # shellcheck disable=SC2086
   if "$cache_sh" build-image-for $bad >/dev/null 2>&1; then
     echo "expected build-image-for $bad to be rejected" >&2
@@ -1495,7 +1532,7 @@ grep -q 'default: production' "$build_wf"
 grep -q '"kind": "test"' "$build_wf"
 grep -q '"configuration": "debug", "kind": "test"' "$build_wf"
 grep -q 'webrtc-test-cache-' "$build_wf"
-# Production with release also builds the audio-only variant for every platform it covers. It names no platform
+# Production also builds the audio-only variant in each configuration, for every platform it covers. It names no platform
 # list and does not probe the ref: a ref without the audio-only build fails at the Makefile.
 grep -q '"kind": "audio-only"' "$build_wf"
 grep -q 'AUDIO_ONLY=1 make build' "$build_wf"
@@ -1506,13 +1543,30 @@ import json, re, subprocess, sys, textwrap
 body = re.search(r'exec\(textwrap\.dedent\("""\n(.*?)"""\)\)', open(sys.argv[1]).read(), re.S).group(1)
 out = subprocess.run([sys.executable, "-c", textwrap.dedent(body), *sys.argv[2:]],
                      check=True, capture_output=True, text=True).stdout
-print(" ".join(i["platform"] for i in json.loads(out) if i["kind"] == "audio-only"))
+print(" ".join(f"{i['configuration']}:{i['platform']}{'@io' if i['namespace'] == 'io.getstream.webrtc' else ''}" for i in json.loads(out) if i["kind"] == "audio-only"))
 PY
 }
-[[ "$(audio_only_platforms release audio-only)" == 'ios macos android' ]]
-[[ "$(audio_only_platforms release production)" == 'ios macos android' ]]
-[[ "$(audio_only_platforms both both)" == 'ios macos android' ]]
-[[ -z "$(audio_only_platforms debug production)" ]]
+# Android has an image per namespace, so it appears twice: org.webrtc, then io.getstream.webrtc (@io).
+all_ao='release:ios debug:ios release:macos debug:macos release:android release:android@io debug:android debug:android@io'
+[[ "$(audio_only_platforms release audio-only)" == "$all_ao" ]]
+[[ "$(audio_only_platforms debug audio-only)" == "$all_ao" ]]
+[[ "$(audio_only_platforms both production)" == "$all_ao" ]]
+[[ "$(audio_only_platforms release production)" == 'release:ios release:macos release:android release:android@io' ]]
+[[ "$(audio_only_platforms debug production)" == 'debug:ios debug:macos debug:android debug:android@io' ]]
+[[ -z "$(audio_only_platforms release tests)" ]]
+# Test caches and the Apple platforms have no repackaged entry: only android production and audio-only do.
+ns_kinds() {
+  python3 - "$build_wf" "$@" <<'PY'
+import json, re, subprocess, sys, textwrap
+body = re.search(r'exec\(textwrap\.dedent\("""\n(.*?)"""\)\)', open(sys.argv[1]).read(), re.S).group(1)
+out = subprocess.run([sys.executable, "-c", textwrap.dedent(body), *sys.argv[2:]],
+                     check=True, capture_output=True, text=True).stdout
+print(" ".join(sorted(f"{i['platform']}/{i['kind']}" for i in json.loads(out) if i["namespace"] == "io.getstream.webrtc")))
+PY
+}
+[[ "$(ns_kinds both both)" == 'android/audio-only android/audio-only android/production android/production' ]]
+grep -q "ANDROID_NAMESPACE: \${{ matrix.namespace || 'org.webrtc' }}" "$build_wf"
+[[ "$(grep -c 'namespace: \${{ matrix.namespace }}' "$build_wf")" == 2 ]]
 ! grep -q 'release-test' "$build_wf"
 grep -q 'uses: \./publisher/\.github/actions/push-build-cache' "$build_wf"
 grep -q 'uses: \./publisher/\.github/actions/pull-build-cache' "$build_wf"

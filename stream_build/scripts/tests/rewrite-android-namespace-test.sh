@@ -58,6 +58,19 @@ cat > "$work_dir/tools_webrtc/android/templates/pom.jinja" <<'EOF'
 <groupId>org.webrtc</groupId>
 EOF
 
+find "$work_dir" -type f -exec touch -t 200001010000 {} +
+# --keep-mtimes: aged sources stay aged, so ninja does not see the rewrite as a change.
+keep_dir=$(mktemp -d)
+trap 'rm -rf "$work_dir" "$keep_dir"' EXIT
+cp -Rp "$work_dir/." "$keep_dir/"
+bash "$rename_script" --src "$keep_dir" --no-backup --keep-mtimes > /dev/null
+grep -q 'package io.getstream.webrtc;' "$keep_dir/sdk/android/api/io/getstream/webrtc/PeerConnectionFactory.java"
+if [ -n "$(find "$keep_dir" -type f -newermt 2001-01-01)" ]; then
+  echo "--keep-mtimes changed modification times:"
+  find "$keep_dir" -type f -newermt 2001-01-01
+  exit 1
+fi
+
 bash "$rename_script" --src "$work_dir" --no-backup
 
 java_file="$work_dir/sdk/android/api/io/getstream/webrtc/PeerConnectionFactory.java"
@@ -69,6 +82,14 @@ if [ -e "$work_dir/sdk/android/api/org/webrtc/PeerConnectionFactory.java" ]; the
   echo "Original Java file was not moved"
   exit 1
 fi
+
+# Without it a rewritten file gets a new mtime, which rebuilds a tree last built with the other namespace.
+for rewritten in "$java_file" "$work_dir/sdk/android/BUILD.gn" "$work_dir/sdk/android/src/jni/jni_helpers.h"; do
+  if [ -z "$(find "$rewritten" -newermt 2001-01-01)" ]; then
+    echo "The rewrite kept the old mtime of $rewritten without --keep-mtimes"
+    exit 1
+  fi
+done
 
 grep -q 'package io.getstream.webrtc;' "$java_file"
 grep -q 'nativeLibraryName = "stream_jingle_peerconnection_so"' "$java_file"
