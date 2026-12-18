@@ -29,7 +29,8 @@
 # Cache pushes it) and no tests. package combines the Apple platforms like the
 # WebRTC xcframework, renames the result and ships it as the final-apple-audio-only
 # files next to the video and audio ones; Release attaches the Android
-# audio-only AAR next to libwebrtc.aar. A release that builds only some
+# audio-only AARs next to libwebrtc.aar, and the io.getstream.webrtc AAR
+# (libwebrtc-repackaged*.aar) next to each. A release that builds only some
 # products copies the rest from the latest release of the same major.minor.
 # run_tests=false lets a release publish without the test jobs.
 
@@ -1063,39 +1064,45 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             "$symbols/WebRTC.dSYMs" "${GITHUB_WORKSPACE}/WebRTC.dSYMs.zip"
 
-      - name: Pass through Android AAR
+      # Both namespaces: org.webrtc, and io.getstream.webrtc as libwebrtc-repackaged.aar.
+      - name: Pass through Android AARs
         if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
         run: |
           set -euo pipefail
-          src="$(find "${GITHUB_WORKSPACE}/combine-in" -name libwebrtc.aar -type f)"
-          count="$(printf '%s\n' "${src}" | grep -c . || true)"
-          if [[ "${count}" -ne 1 ]]; then
-            echo "::error::Expected one libwebrtc.aar, found ${count}."
-            exit 1
-          fi
           mkdir -p "${GITHUB_WORKSPACE}/final-android"
-          cp "${src}" "${GITHUB_WORKSPACE}/final-android/libwebrtc.aar"
+          for name in libwebrtc.aar libwebrtc-repackaged.aar; do
+            src="$(find "${GITHUB_WORKSPACE}/combine-in" -name "${name}" -type f)"
+            count="$(printf '%s\n' "${src}" | grep -c . || true)"
+            if [[ "${count}" -ne 1 ]]; then
+              echo "::error::Expected one ${name}, found ${count}."
+              exit 1
+            fi
+            cp "${src}" "${GITHUB_WORKSPACE}/final-android/${name}"
+          done
           license="$(find "${GITHUB_WORKSPACE}/combine-in" -name LICENSE.md -type f | head -n 1 || true)"
           if [[ -n "${license}" ]]; then
             cp "${license}" "${GITHUB_WORKSPACE}/final-android/LICENSE.md"
           fi
 
-      # The release file is the org.webrtc AAR, as for libwebrtc.aar.
-      - name: Download Android audio-only AAR
+      # Both namespaces, as for libwebrtc.aar. Each artifact has its own
+      # directory: both carry a LICENSE.md.
+      - name: Download Android audio-only AARs
         if: ${{ needs.plan.outputs.build_audio_only == 'true' && inputs.android }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: audio-only-products-android
+          pattern: audio-only-products-android*
           path: audio-only-android-in
 
-      - name: Pass through Android audio-only AAR
+      - name: Pass through Android audio-only AARs
         if: ${{ needs.plan.outputs.build_audio_only == 'true' && inputs.android }}
         run: |
           set -euo pipefail
-          src="${GITHUB_WORKSPACE}/audio-only-android-in/libwebrtc-audio-only.aar"
-          test -f "${src}"
+          in="${GITHUB_WORKSPACE}/audio-only-android-in"
           mkdir -p "${GITHUB_WORKSPACE}/final-android"
-          cp "${src}" "${GITHUB_WORKSPACE}/final-android/libwebrtc-audio-only.aar"
+          cp "${in}/audio-only-products-android/libwebrtc-audio-only.aar" \
+            "${GITHUB_WORKSPACE}/final-android/libwebrtc-audio-only.aar"
+          cp "${in}/audio-only-products-android-repackaged/libwebrtc-repackaged-audio-only.aar" \
+            "${GITHUB_WORKSPACE}/final-android/libwebrtc-repackaged-audio-only.aar"
 
       - name: Pass through Windows products
         if: ${{ inputs.windows && needs.plan.outputs.build_video_and_audio == 'true' }}
@@ -1207,8 +1214,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload libwebrtc.aar
-        if: ${{ inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
+      # Not gated on the variant: an audio only release has AARs here too.
+      - name: Upload Android AARs
+        if: ${{ inputs.android }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-android
@@ -1353,6 +1361,15 @@ jobs:
           subject-path: release-assets/libwebrtc.aar
           sbom-path: release-assets/webrtc-android.cdx.json
 
+      - name: Attest the Android repackaged SBOM
+        if: ${{ hashFiles('release-assets/webrtc-android-repackaged.cdx.json') != '' && hashFiles('release-assets/libwebrtc-repackaged.aar') != '' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/libwebrtc-repackaged.aar
+          sbom-path: release-assets/webrtc-android-repackaged.cdx.json
+
       # A release that builds only some products gets the others from the
       # latest release of the same major.minor. They go to fill-assets, after the
       # attest steps above: a copy keeps the attestation of the release it came from.
@@ -1376,7 +1393,9 @@ jobs:
           groups=(
             "WebRTC.xcframework.zip WebRTC.dSYMs.zip webrtc-apple.cdx.json"
             "libwebrtc.aar webrtc-android.cdx.json"
+            "libwebrtc-repackaged.aar webrtc-android-repackaged.cdx.json"
             "libwebrtc-audio-only.aar"
+            "libwebrtc-repackaged-audio-only.aar"
             "WebRTCAudioOnly.xcframework.zip WebRTCAudioOnly.dSYMs.zip webrtc-apple-audio-only.cdx.json"
             "LICENSE.md"
           )
@@ -1428,13 +1447,21 @@ jobs:
           final="$(
             for file in release-assets/* fill-assets/*; do basename "${file}"; done
           )"
+          # True when this run adds any of the named files.
           trigger() {
-            if grep -Fxq -- "$1" <<<"${final}"; then echo true; else echo false; fi
+            local name
+            for name in "$@"; do
+              if grep -Fxq -- "${name}" <<<"${final}"; then
+                echo true
+                return
+              fi
+            done
+            echo false
           }
           {
             echo "note=${note}"
             echo "trigger_swift=$(trigger WebRTC.xcframework.zip)"
-            echo "trigger_android=$(trigger libwebrtc.aar)"
+            echo "trigger_android=$(trigger libwebrtc.aar libwebrtc-repackaged.aar libwebrtc-audio-only.aar libwebrtc-repackaged-audio-only.aar)"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Create GitHub release
@@ -1508,7 +1535,7 @@ jobs:
 
   # Separate jobs: a Swift failure does not skip Android, or the reverse.
   # Gated on the release files, not the inputs: a release that fills in
-  # WebRTC.xcframework.zip or libwebrtc.aar from an earlier release still triggers.
+  # WebRTC.xcframework.zip or an Android AAR from an earlier release still triggers.
   # Fine-grained PATs cannot call the GitHub API for this org. The Swift
   # SDKs mint an app token for the same reason; these jobs use the WebRTC bot.
   trigger_swift_release:
@@ -1540,10 +1567,12 @@ jobs:
             --field "webrtc_release_url=${webrtc_release_url}" \
             --field "pre_release=${IS_PRERELEASE}"
 
+  # One run for every AAR: variant=all publishes each Android AAR the WebRTC
+  # release holds. The token only starts that run, so it needs no contents access.
   trigger_android_release:
     name: Trigger stream-video-android-webrtc release
-    needs: [plan, github_release]
-    if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.github_release.result == 'success' && (needs.github_release.outputs.trigger_android == 'true' || (inputs.android && needs.plan.outputs.build_video_and_audio == 'true')) }}
+    needs: github_release
+    if: ${{ always() && !cancelled() && inputs.mode == 'release' && needs.github_release.result == 'success' && needs.github_release.outputs.trigger_android == 'true' }}
     runs-on: { group: github-public-amd64 }
     steps:
       - name: Generate Android WebRTC bot token
@@ -1554,11 +1583,9 @@ jobs:
           private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: stream-video-android-webrtc
-          permission-contents: write
           permission-actions: write
 
-      - name: Trigger stock stream-video-android-webrtc release
-        if: ${{ steps.android-token.outcome == 'success' && needs.github_release.outputs.trigger_android == 'true' }}
+      - name: Trigger stream-video-android-webrtc release
         env:
           GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -1572,73 +1599,7 @@ jobs:
             --repo GetStream/stream-video-android-webrtc
             --field "webrtc_release_url=${webrtc_release_url}"
             --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=default"
-          )
-          if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
-            trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
-          fi
-          gh "${trigger_args[@]}"
-
-      - name: Download repackaged Android AAR
-        id: repackaged-aar
-        if: ${{ !cancelled() && steps.android-token.outcome == 'success' && inputs.android && needs.plan.outputs.build_video_and_audio == 'true' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: products-android-repackaged
-          path: repackaged
-
-      - name: Send repackaged AAR to stream-video-android-webrtc
-        if: ${{ !cancelled() && steps.repackaged-aar.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
-          RELEASE_VERSION: ${{ inputs.version }}
-          IS_PRERELEASE: ${{ inputs.prerelease }}
-          ANDROID_WORKFLOW_REF: ${{ inputs.android_workflow_ref }}
-        run: |
-          set -euo pipefail
-          webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
-          android_tag="$(python3 - "$RELEASE_VERSION" "$IS_PRERELEASE" <<'PY'
-          import re
-          import sys
-
-          tag, pre_release = sys.argv[1], sys.argv[2]
-          sanitized = re.sub(r"[^0-9A-Za-z.-]+", "-", tag.removeprefix("v")).strip("-")
-          match = re.fullmatch(r"([0-9]+(?:\.[0-9]+){0,2})(?:-([0-9A-Za-z.-]+))?", sanitized)
-          if not match:
-              raise SystemExit(f"Cannot derive an Android release tag from {tag}")
-          core = [str(int(part)) for part in match.group(1).split(".")]
-          version = ".".join(core + ["0"] * (3 - len(core)))
-          prerelease = match.group(2)
-          if prerelease:
-              version = f"{version}-{prerelease}"
-          if pre_release == "true" and not version.endswith("-SNAPSHOT"):
-              version = f"{version}-SNAPSHOT"
-          print(f"{version}-repackaged")
-          PY
-          )"
-          if gh release view "${android_tag}" --repo GetStream/stream-video-android-webrtc >/dev/null 2>&1; then
-            echo "::error::${android_tag} already exists on stream-video-android-webrtc."
-            exit 1
-          fi
-          aar="$(find repackaged -name libwebrtc-repackaged.aar -type f -print -quit)"
-          test -f "${aar}"
-          release_args=(
-            release create "${android_tag}" "${aar}"
-            --repo GetStream/stream-video-android-webrtc
-            --title "${android_tag}"
-            --latest=false
-            --notes "Repackaged Android WebRTC from ${webrtc_release_url}."
-          )
-          if [[ "${IS_PRERELEASE}" == "true" ]]; then
-            release_args+=(--prerelease)
-          fi
-          gh "${release_args[@]}"
-          trigger_args=(
-            workflow run publish-from-webrtc.yml
-            --repo GetStream/stream-video-android-webrtc
-            --field "webrtc_release_url=${webrtc_release_url}"
-            --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=repackaged"
+            --field "variant=all"
           )
           if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
             trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")

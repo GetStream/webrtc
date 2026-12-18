@@ -35,7 +35,6 @@ jobs:
     outputs:
       trigger_swift: ${{ steps.validate.outputs.trigger_swift }}
       trigger_android: ${{ steps.validate.outputs.trigger_android }}
-      source_tag: ${{ steps.validate.outputs.source_tag }}
     env:
       GITHUB_TOKEN: ${{ github.token }}
       RELEASE_VERSION: ${{ inputs.version }}
@@ -92,7 +91,7 @@ jobs:
           fi
           jq -r \
             '"trigger_swift=\(any(.assets[]; .name == "WebRTC.xcframework.zip"))",
-            "trigger_android=\(any(.assets[]; .name == "libwebrtc.aar"))"' \
+            "trigger_android=\(any(.assets[]; .name | test("^libwebrtc(-repackaged)?(-audio-only)?\\.aar$")))"' \
             promotion/source-release.json >> "${GITHUB_OUTPUT}"
 
           source_tag="$(jq -r '.tag_name // empty' promotion/source-release.json)"
@@ -101,7 +100,6 @@ jobs:
             echo "::error::The source release has an unsupported tag."
             exit 1
           fi
-          echo "source_tag=${source_tag}" >> "${GITHUB_OUTPUT}"
 
           encoded_source_tag="$(jq -rn --arg value "${source_tag}" '$value | @uri')"
           gh api "repos/${GITHUB_REPOSITORY}/commits/${encoded_source_tag}" \
@@ -351,6 +349,8 @@ jobs:
             --field "webrtc_release_url=${webrtc_release_url}" \
             --field "pre_release=${IS_PRERELEASE}"
 
+  # One run for every AAR: variant=all publishes each Android AAR the promoted
+  # release holds. The token only starts that run, so it needs no contents access.
   trigger_android_release:
     name: Trigger stream-video-android-webrtc release
     needs: promote
@@ -365,7 +365,6 @@ jobs:
           private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: stream-video-android-webrtc
-          permission-contents: write
           permission-actions: write
 
       - name: Trigger stream-video-android-webrtc release
@@ -382,31 +381,7 @@ jobs:
             --repo GetStream/stream-video-android-webrtc
             --field "webrtc_release_url=${webrtc_release_url}"
             --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=default"
-          )
-          if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
-            trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
-          fi
-          gh "${trigger_args[@]}"
-
-      - name: Trigger repackaged stream-video-android-webrtc release
-        if: ${{ !cancelled() && steps.android-token.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ steps.android-token.outputs.token }}
-          RELEASE_VERSION: ${{ inputs.version }}
-          SOURCE_TAG: ${{ needs.promote.outputs.source_tag }}
-          IS_PRERELEASE: "false"
-          ANDROID_WORKFLOW_REF: ${{ inputs.android_workflow_ref }}
-        run: |
-          set -euo pipefail
-          webrtc_release_url="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_VERSION}"
-          trigger_args=(
-            workflow run publish-from-webrtc.yml
-            --repo GetStream/stream-video-android-webrtc
-            --field "webrtc_release_url=${webrtc_release_url}"
-            --field "pre_release=${IS_PRERELEASE}"
-            --field "variant=repackaged"
-            --field "promote_from_upstream_tag=${SOURCE_TAG}"
+            --field "variant=all"
           )
           if [[ -n "${ANDROID_WORKFLOW_REF}" ]]; then
             trigger_args+=(--ref "${ANDROID_WORKFLOW_REF}")
