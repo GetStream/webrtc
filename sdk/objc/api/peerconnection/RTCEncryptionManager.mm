@@ -549,6 +549,18 @@ class RTCEncryptionManagerObserver : public DefaultEncryptionManager::Observer {
          userId:(NSString *)userId
       trackType:(nullable NSNumber *)trackType
           error:(NSError **)error {
+  return [self decrypt:receiver
+                userId:userId
+             trackType:trackType
+        sfuFrameMarker:nil
+                 error:error];
+}
+
+- (BOOL)decrypt:(RTC_OBJC_TYPE(RTCRtpReceiver) *)receiver
+         userId:(NSString *)userId
+      trackType:(nullable NSNumber *)trackType
+ sfuFrameMarker:(nullable NSData *)sfuFrameMarker
+          error:(NSError **)error {
   if (![self prepareUsable:error]) {
     return NO;
   }
@@ -572,8 +584,11 @@ class RTCEncryptionManagerObserver : public DefaultEncryptionManager::Observer {
                 @"EncryptionManager is disposed");
   }
   webrtc::scoped_refptr<webrtc::FrameCryptorTransformer> cryptor =
-      native->CreateDecryptor(receiver.factory.signalingThread,
-                              [userId stdString], nativeTrack);
+      native->CreateDecryptor(
+          receiver.factory.signalingThread, [userId stdString], nativeTrack,
+          webrtc::ArrayView<const uint8_t>(
+              static_cast<const uint8_t *>(sfuFrameMarker.bytes),
+              sfuFrameMarker.length));
   if (!cryptor) {
     return Fail(error, RTC_OBJC_TYPE(RTCEncryptionManagerErrorCodeFailed),
                 @"failed to attach decrypt transform");
