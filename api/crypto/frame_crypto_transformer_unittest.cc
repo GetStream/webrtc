@@ -12,6 +12,7 @@
 #include "api/video/video_codec_type.h"
 #include "api/video/video_frame_metadata.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -1624,6 +1625,42 @@ TEST(DefaultEncryptionManager, DecodeDropsEncryptedFrameWithSfuMarker) {
   EXPECT_TRUE(manager->Decrypt(in, out, &state));
   EXPECT_EQ(state, kOk);
   EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.end()), plaintext);
+  EXPECT_TRUE(observer->Take().empty());
+}
+
+TEST(DefaultEncryptionManager, DecodeDropsPartialFrameBeforeKnownSfuFrame) {
+  // The track closed in the middle of a frame: the blank frame follows the
+  // part that was already sent.
+  auto manager = make_ref_counted<DefaultEncryptionManager>("p");
+  auto observer = make_ref_counted<RecordingManagerObserver>();
+  manager->SetObserver(observer);
+  ASSERT_TRUE(manager->SetKeyWithIvPrefix("p", 0, kJsKey, kJsPrefix));
+  const auto blank = ParseHex(
+      "1002009d012a08000800004708858588858488020200 0c0d6000feffab5080");
+  std::vector<uint8_t> plaintext(200, 0x5a);
+  std::copy(blank.begin(), blank.begin() + 10, plaintext.begin());
+  Buffer enc;
+  FrameCryptionState state = kNew;
+  ASSERT_TRUE(manager->Encrypt(
+      MakeVideoInput("p", plaintext, kVideoCodecVP8, true), enc, &state));
+  const std::vector<uint8_t> encrypted(enc.begin(), enc.end());
+
+  std::vector<uint8_t> joined(encrypted.begin(), encrypted.begin() + 100);
+  joined.insert(joined.end(), blank.begin(), blank.end());
+  joined = Marked(joined, kSfuMarker);
+  auto in = MakeVideoInput("p", joined, kVideoCodecVP8, true);
+  in.sfu_frame_marker = kSfuMarker;
+  Buffer out;
+  EXPECT_FALSE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kNew);
+  EXPECT_EQ(out.size(), 0u);
+
+  // The next frame, a whole blank one, is decoded.
+  const auto marked = Marked(blank, kSfuMarker);
+  in.data = marked;
+  EXPECT_TRUE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kOk);
+  EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.end()), blank);
   EXPECT_TRUE(observer->Take().empty());
 }
 
