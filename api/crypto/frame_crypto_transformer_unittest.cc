@@ -1537,6 +1537,8 @@ TEST(DefaultEncryptionManager, DecodeTooShortForwardsAsUnencrypted) {
       DefaultEncryptionManager::E2eeEventType::kUnencryptedFrame));
 }
 
+namespace {
+
 const std::vector<uint8_t> kSfuMarker =
     ParseHex("a1a2a3a4a5a6a7a8a9aaabacadaeafb0");
 const std::vector<uint8_t> kOtherSfuMarker =
@@ -1556,7 +1558,9 @@ std::vector<uint8_t> Marked(std::vector<uint8_t> payload,
   return payload;
 }
 
-TEST(DefaultEncryptionManager, DecodeKnownSfuFramesWithoutTheMarker) {
+}  // namespace
+
+TEST(DefaultEncryptionManager, DecodeStripsMarkerFromKnownSfuFrames) {
   auto manager = make_ref_counted<DefaultEncryptionManager>();
   auto observer = make_ref_counted<RecordingManagerObserver>();
   manager->SetObserver(observer);

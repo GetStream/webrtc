@@ -35,7 +35,9 @@ namespace webrtc {
 // frame is decoded only when its payload is one of the fixed frames below.
 
 // True if `marker` is not empty and `frame` ends with it. The marker is opaque
-// bytes of any length.
+// bytes of any length. The SFU makes it unmistakable: 16 random bytes per call,
+// and never ending with the trailer magic. A marker that breaks this could
+// match encrypted frames, and those would be dropped.
 bool EndsWithSfuFrameMarker(ArrayView<const uint8_t> frame,
                             ArrayView<const uint8_t> marker);
 
