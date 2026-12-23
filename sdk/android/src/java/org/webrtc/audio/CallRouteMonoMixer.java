@@ -13,6 +13,7 @@ package org.webrtc.audio;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.os.Build;
 import androidx.annotation.Nullable;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -40,7 +41,8 @@ import org.webrtc.Logging;
  *
  * <p>This applies to every phone, because an app can't find out whether a phone drops the channel.
  * SCO is mono, so mixing for it loses nothing. A phone that does play stereo on its speaker in
- * MODE_IN_COMMUNICATION plays the mix instead; use MODE_NORMAL for stereo there.
+ * MODE_IN_COMMUNICATION plays the mix instead; use MODE_NORMAL for stereo there. Before Android 6
+ * the output can't be looked up, so nothing is mixed.
  *
  * <p>Only used on the playback thread.
  */
@@ -65,7 +67,8 @@ class CallRouteMonoMixer {
 
   /** Call after the buffer is filled and before it is written to `audioTrack`. */
   void maybeMixToMono(AudioTrack audioTrack) {
-    if (audioTrack.getChannelCount() != 2) {
+    // getRoutedDevice() was added in Android 6 (M).
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || audioTrack.getChannelCount() != 2) {
       return;
     }
     if (buffersUntilRouteCheck == 0) {

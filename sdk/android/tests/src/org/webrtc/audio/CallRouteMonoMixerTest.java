@@ -12,6 +12,8 @@ package org.webrtc.audio;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.media.AudioDeviceInfo;
@@ -25,6 +27,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 /** Tests for CallRouteMonoMixer. */
 @RunWith(AndroidJUnit4.class)
@@ -34,7 +37,9 @@ public class CallRouteMonoMixerTest {
 
   private final AudioManager audioManager = mock(AudioManager.class);
   private final AudioTrack audioTrack = mock(AudioTrack.class);
-  private final ByteBuffer buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder());
+  // Big-endian, like the buffer WebRtcAudioTrack creates. The samples in it are in native order.
+  private final ByteBuffer buffer = ByteBuffer.allocateDirect(8);
+  private final ByteBuffer samplesView = buffer.duplicate().order(ByteOrder.nativeOrder());
   private CallRouteMonoMixer mixer;
 
   @Before
@@ -77,6 +82,20 @@ public class CallRouteMonoMixerTest {
   public void unknownOutputKeepsStereo() {
     when(audioTrack.getRoutedDevice()).thenReturn(null);
     assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {0, 1000, 0, 1000});
+  }
+
+  @Test
+  public void keepsStereoBeforeAndroid6WhereTheOutputCannotBeLookedUp() {
+    routeTo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
+    final int realSdk = Build.VERSION.SDK_INT;
+    ReflectionHelpers.setStaticField(
+        Build.VERSION.class, "SDK_INT", Build.VERSION_CODES.LOLLIPOP_MR1);
+    try {
+      assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {0, 1000, 0, 1000});
+      verify(audioTrack, never()).getRoutedDevice();
+    } finally {
+      ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", realSdk);
+    }
   }
 
   @Test
@@ -131,12 +150,12 @@ public class CallRouteMonoMixerTest {
   /** Fills the buffer as WebRTC does, runs the mixer and returns what would be played. */
   private short[] play(int... samples) {
     for (int i = 0; i < samples.length; i++) {
-      buffer.putShort(i * 2, (short) samples[i]);
+      samplesView.putShort(i * 2, (short) samples[i]);
     }
     mixer.maybeMixToMono(audioTrack);
     short[] played = new short[samples.length];
     for (int i = 0; i < played.length; i++) {
-      played[i] = buffer.getShort(i * 2);
+      played[i] = samplesView.getShort(i * 2);
     }
     return played;
   }
