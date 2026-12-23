@@ -513,6 +513,7 @@ if (is_android) {
     sources = [
       "api/org/webrtc/audio/JavaAudioDeviceModule.java",
       "src/java/org/webrtc/audio/AudioRecordDataCallback.java",
+      "src/java/org/webrtc/audio/CallRouteMonoMixer.java",
       "src/java/org/webrtc/audio/LowLatencyAudioBufferManager.java",
       "src/java/org/webrtc/audio/VolumeLogger.java",
       "src/java/org/webrtc/audio/WebRtcAudioEffects.java",
@@ -2036,6 +2037,7 @@ if (is_android) {
       "tests/src/org/webrtc/RefCountDelegateTest.java",
       "tests/src/org/webrtc/RenderSynchronizerTest.java",
       "tests/src/org/webrtc/ScalingSettingsTest.java",
+      "tests/src/org/webrtc/audio/CallRouteMonoMixerTest.java",
       "tests/src/org/webrtc/audio/LowLatencyAudioBufferManagerTest.java",
       "tests/src/org/webrtc/audio/WebRtcAudioRecordTest.java",
     ]

@@ -118,6 +118,8 @@ class WebRtcAudioTrack {
       // using callbacks to the native WebRTC client.
       final int sizeInBytes = byteBuffer.capacity();
 
+      final CallRouteMonoMixer monoMixer = new CallRouteMonoMixer(audioManager, byteBuffer);
+
       while (keepAlive) {
         // Get 10ms of PCM data from the native WebRTC client. Audio data is
         // written into the common ByteBuffer using the address that was
@@ -131,6 +133,9 @@ class WebRtcAudioTrack {
           byteBuffer.clear();
           byteBuffer.put(emptyBytes);
           byteBuffer.position(0);
+        } else {
+          // Samsung phones drop the right channel on their voice call path.
+          monoMixer.maybeMixToMono(audioTrack);
         }
         int bytesWritten = audioTrack.write(byteBuffer, sizeInBytes, AudioTrack.WRITE_BLOCKING);
         if (bytesWritten != sizeInBytes) {
