@@ -85,7 +85,7 @@ public class CallRouteMonoMixerTest {
   }
 
   @Test
-  public void keepsStereoBeforeAndroid6WhereTheOutputCannotBeLookedUp() {
+  public void mixesFromAndroid6WhichCanLookUpTheOutput() {
     routeTo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
     final int realSdk = Build.VERSION.SDK_INT;
     ReflectionHelpers.setStaticField(
@@ -93,6 +93,9 @@ public class CallRouteMonoMixerTest {
     try {
       assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {0, 1000, 0, 1000});
       verify(audioTrack, never()).getRoutedDevice();
+
+      ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", Build.VERSION_CODES.M);
+      assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {500, 500, 500, 500});
     } finally {
       ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", realSdk);
     }
