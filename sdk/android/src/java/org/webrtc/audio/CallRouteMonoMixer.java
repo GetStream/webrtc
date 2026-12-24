@@ -21,10 +21,10 @@ import java.nio.ShortBuffer;
 import org.webrtc.Logging;
 
 /**
- * Mixes left and right into both channels while the call plays on the phone's voice call path.
+ * Mixes left and right into both channels while the phone would play only the left one.
  *
  * <p>Why this is needed: with stereo output (`setUseStereoOutput(true)`) we hand Android two
- * channels and expect it to mix them where the output is mono. Some phones do not mix on their
+ * channels and expect it to mix them where the output is mono. Samsung phones do not mix on their
  * voice call path. They play the left channel and drop the right one, so a remote participant who
  * is only in the right channel is silent (seen on a Galaxy S21 Ultra with Android 15). The voice
  * call path is:
@@ -39,10 +39,9 @@ import org.webrtc.Logging;
  * they play on one of these outputs. Everywhere else, such as Bluetooth media (A2DP) or the
  * speaker in MODE_NORMAL, real stereo is kept.
  *
- * <p>This applies to every phone, because an app can't find out whether a phone drops the channel.
- * SCO is mono, so mixing for it loses nothing. A phone that does play stereo on its speaker in
- * MODE_IN_COMMUNICATION plays the mix instead; use MODE_NORMAL for stereo there. Before Android 6
- * the output can't be looked up, so nothing is mixed.
+ * <p>SCO is mono on every phone, so mixing for it loses nothing. The speaker and earpiece are only
+ * mixed on Samsung, because another phone may play real stereo there. Before Android 6 the output
+ * can't be looked up, so nothing is mixed.
  *
  * <p>Only used on the playback thread.
  */
@@ -73,10 +72,10 @@ class CallRouteMonoMixer {
     }
     if (buffersUntilRouteCheck == 0) {
       buffersUntilRouteCheck = BUFFERS_PER_ROUTE_CHECK;
-      final boolean onCallPath = isVoiceCallPath(audioTrack.getRoutedDevice());
-      if (onCallPath != mixing) {
-        Logging.d(TAG, "Mix left and right into both channels: " + onCallPath);
-        mixing = onCallPath;
+      final boolean playsOnlyLeft = playsOnlyLeftChannel(audioTrack.getRoutedDevice());
+      if (playsOnlyLeft != mixing) {
+        Logging.d(TAG, "Mix left and right into both channels: " + playsOnlyLeft);
+        mixing = playsOnlyLeft;
       }
     }
     buffersUntilRouteCheck--;
@@ -85,7 +84,7 @@ class CallRouteMonoMixer {
     }
   }
 
-  private boolean isVoiceCallPath(@Nullable AudioDeviceInfo device) {
+  private boolean playsOnlyLeftChannel(@Nullable AudioDeviceInfo device) {
     if (device == null) {
       return false;
     }
@@ -94,7 +93,8 @@ class CallRouteMonoMixer {
         return true;
       case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
       case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
-        return audioManager.getMode() == AudioManager.MODE_IN_COMMUNICATION;
+        return "samsung".equalsIgnoreCase(Build.MANUFACTURER)
+            && audioManager.getMode() == AudioManager.MODE_IN_COMMUNICATION;
       default:
         return false;
     }

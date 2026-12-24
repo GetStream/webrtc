@@ -27,6 +27,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowBuild;
 import org.robolectric.util.ReflectionHelpers;
 
 /** Tests for CallRouteMonoMixer. */
@@ -44,6 +45,7 @@ public class CallRouteMonoMixerTest {
 
   @Before
   public void setUp() {
+    ShadowBuild.setManufacturer("samsung");
     when(audioTrack.getChannelCount()).thenReturn(2);
     when(audioManager.getMode()).thenReturn(AudioManager.MODE_IN_COMMUNICATION);
     mixer = new CallRouteMonoMixer(audioManager, buffer);
@@ -56,7 +58,14 @@ public class CallRouteMonoMixerTest {
   }
 
   @Test
-  public void speakerAndEarpieceAreMixedInCallMode() {
+  public void bluetoothCallLinkIsMixedOnEveryPhone() {
+    ShadowBuild.setManufacturer("Google");
+    routeTo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
+    assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {500, 500, 500, 500});
+  }
+
+  @Test
+  public void samsungSpeakerAndEarpieceAreMixedInCallMode() {
     routeTo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
     assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {500, 500, 500, 500});
 
@@ -66,8 +75,15 @@ public class CallRouteMonoMixerTest {
   }
 
   @Test
-  public void speakerKeepsStereoInNormalMode() {
+  public void samsungSpeakerKeepsStereoInNormalMode() {
     when(audioManager.getMode()).thenReturn(AudioManager.MODE_NORMAL);
+    routeTo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+    assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {0, 1000, 0, 1000});
+  }
+
+  @Test
+  public void speakerOfOtherPhonesKeepsStereoInCallMode() {
+    ShadowBuild.setManufacturer("Google");
     routeTo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
     assertThat(play(0, 1000, 0, 1000)).isEqualTo(new short[] {0, 1000, 0, 1000});
   }

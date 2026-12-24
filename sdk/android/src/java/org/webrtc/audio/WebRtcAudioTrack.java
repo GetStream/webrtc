@@ -134,7 +134,7 @@ class WebRtcAudioTrack {
           byteBuffer.put(emptyBytes);
           byteBuffer.position(0);
         } else {
-          // Some phones drop the right channel on their voice call path.
+          // Samsung phones drop the right channel on their voice call path.
           monoMixer.maybeMixToMono(audioTrack);
         }
         int bytesWritten = audioTrack.write(byteBuffer, sizeInBytes, AudioTrack.WRITE_BLOCKING);
