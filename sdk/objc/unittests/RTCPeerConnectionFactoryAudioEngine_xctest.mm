@@ -10,6 +10,7 @@
 
 #import <OCMock/OCMock.h>
 #import <XCTest/XCTest.h>
+#import <objc/runtime.h>
 
 #include <memory>
 #include <thread>
@@ -35,6 +36,51 @@
     __weak id<RTC_OBJC_TYPE(RTCAudioSessionDelegate)> > delegates;
 
 @end
+
+// Replaces -[AVAudioEngine startAndReturnError:] with a block that decides the
+// result, so no real engine start is needed. Pass both returned IMPs to
+// RestoreEngineStart as soon as the call under test returns.
+static IMP ReplaceEngineStart(BOOL (^startSucceeds)(void), IMP *replacement) {
+  Method method = class_getInstanceMethod([AVAudioEngine class],
+                                          @selector(startAndReturnError:));
+  IMP original = method_getImplementation(method);
+  *replacement = imp_implementationWithBlock(
+      ^BOOL(AVAudioEngine *engine, NSError *__autoreleasing *error) {
+        BOOL succeeds = startSucceeds();
+        if (!succeeds && error != nullptr) {
+          *error = [NSError errorWithDomain:NSOSStatusErrorDomain
+                                       code:-1
+                                   userInfo:nil];
+        }
+        return succeeds;
+      });
+  method_setImplementation(method, *replacement);
+  return original;
+}
+
+// The factory initializes its audio device module only when a peer connection
+// takes the media engine. Keep the returned connection open while the test
+// calls the module, and close it at the end.
+static RTC_OBJC_TYPE(RTCPeerConnection) *
+    OpenPeerConnection(RTC_OBJC_TYPE(RTCPeerConnectionFactory) * factory) {
+  RTC_OBJC_TYPE(RTCConfiguration) *config =
+      [[RTC_OBJC_TYPE(RTCConfiguration) alloc] init];
+  config.sdpSemantics = RTCSdpSemanticsUnifiedPlan;
+  RTC_OBJC_TYPE(RTCMediaConstraints) *constraints =
+      [[RTC_OBJC_TYPE(RTCMediaConstraints) alloc]
+          initWithMandatoryConstraints:nil
+                   optionalConstraints:nil];
+  return [factory peerConnectionWithConfiguration:config
+                                      constraints:constraints
+                                         delegate:nil];
+}
+
+static void RestoreEngineStart(IMP original, IMP replacement) {
+  Method method = class_getInstanceMethod([AVAudioEngine class],
+                                          @selector(startAndReturnError:));
+  method_setImplementation(method, original);
+  imp_removeBlock(replacement);
+}
 
 @interface RTCPeerConnectionFactoryAudioEngineTests : XCTestCase
 @end
@@ -378,6 +424,173 @@
       withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
             error:&sessionError]);
   XCTAssertNil(sessionError);
+}
+
+- (void)testStartPlayoutFailureReportsNotPlayingAndRetries {
+  AVAudioSession *session = [AVAudioSession sharedInstance];
+  NSError *sessionError = nil;
+  if (!TARGET_OS_SIMULATOR) {
+    XCTAssertTrue([session setCategory:AVAudioSessionCategoryPlayAndRecord
+                                  mode:AVAudioSessionModeVoiceChat
+                               options:0
+                                 error:&sessionError]);
+    XCTAssertNil(sessionError);
+    XCTAssertTrue([session setActive:YES error:&sessionError]);
+    XCTAssertNil(sessionError);
+  }
+
+  RTC_OBJC_TYPE(RTCPeerConnectionFactory) *factory =
+      [[RTC_OBJC_TYPE(RTCPeerConnectionFactory) alloc]
+          initWithAudioDeviceModuleType:RTC_OBJC_TYPE(
+                                            RTCAudioDeviceModuleTypeAudioEngine)
+                  bypassVoiceProcessing:NO
+                         encoderFactory:nil
+                         decoderFactory:nil
+                  audioProcessingModule:nil];
+  RTC_OBJC_TYPE(RTCAudioDeviceModule) *audioDeviceModule =
+      factory.audioDeviceModule;
+
+  RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection = OpenPeerConnection(factory);
+  if (peerConnection == nil) {
+    // Without a connection the module is not initialized, and initPlayout would
+    // crash on a DCHECK instead of failing the test.
+    XCTFail(@"Could not open a peer connection");
+    return;
+  }
+  XCTAssertEqual(0, [audioDeviceModule initPlayout]);
+
+  // Make every engine start fail, and restore the original right after the
+  // calls so a failed assertion cannot leak the swizzle into other tests.
+  __block NSUInteger startAttempts = 0;
+  IMP failingStart = nullptr;
+  IMP originalStart = ReplaceEngineStart(
+      ^BOOL {
+        startAttempts++;
+        return NO;
+      },
+      &failingStart);
+  NSInteger startResult = [audioDeviceModule startPlayout];
+  const NSUInteger attemptsAfterFirstStart = startAttempts;
+  // The running intent is kept and the engine is rebuilt from scratch, so the
+  // start is retried rather than skipped as "no changes".
+  NSInteger retryResult = [audioDeviceModule startPlayout];
+  const NSUInteger attemptsAfterRetry = startAttempts;
+  RestoreEngineStart(originalStart, failingStart);
+
+  XCTAssertEqual(webrtc::kAudioEnginePlayoutStartError, startResult);
+  XCTAssertFalse(audioDeviceModule.isPlaying);
+  XCTAssertFalse(audioDeviceModule.isEngineRunning);
+  // No engine exists until the rebuild.
+  XCTAssertFalse(audioDeviceModule.isPlayoutInitialized);
+  XCTAssertGreaterThan(attemptsAfterFirstStart, 0u);
+  XCTAssertEqual(webrtc::kAudioEnginePlayoutStartError, retryResult);
+  XCTAssertGreaterThan(attemptsAfterRetry, attemptsAfterFirstStart);
+
+  if (!TARGET_OS_SIMULATOR) {
+    // The failure must not be sticky, a retry rebuilds the engine and succeeds.
+    XCTAssertEqual(0, [audioDeviceModule startPlayout]);
+    XCTAssertTrue(audioDeviceModule.isPlaying);
+    XCTAssertTrue(audioDeviceModule.isEngineRunning);
+    XCTAssertTrue(audioDeviceModule.isPlayoutInitialized);
+  }
+
+  XCTAssertEqual(0, [audioDeviceModule stopPlayout]);
+  [peerConnection close];
+
+  if (!TARGET_OS_SIMULATOR) {
+    XCTAssertTrue([session
+          setActive:NO
+        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+              error:&sessionError]);
+    XCTAssertNil(sessionError);
+  }
+}
+
+- (void)testRestartFailureWhilePlayingReportsNotPlayingAndRetries {
+  RTC_OBJC_TYPE(RTCPeerConnectionFactory) *factory =
+      [[RTC_OBJC_TYPE(RTCPeerConnectionFactory) alloc]
+          initWithAudioDeviceModuleType:RTC_OBJC_TYPE(
+                                            RTCAudioDeviceModuleTypeAudioEngine)
+                  bypassVoiceProcessing:NO
+                         encoderFactory:nil
+                         decoderFactory:nil
+                  audioProcessingModule:nil];
+  RTC_OBJC_TYPE(RTCAudioDeviceModule) *audioDeviceModule =
+      factory.audioDeviceModule;
+
+  RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection = OpenPeerConnection(factory);
+  if (peerConnection == nil) {
+    // Without a connection the module is not initialized, and initPlayout would
+    // crash on a DCHECK instead of failing the test.
+    XCTFail(@"Could not open a peer connection");
+    return;
+  }
+  XCTAssertEqual(0, [audioDeviceModule initPlayout]);
+
+  // The first start pretends to succeed without starting a real engine, so
+  // playout counts as running. Every later start fails.
+  __block NSUInteger startAttempts = 0;
+  __block BOOL startsSucceed = YES;
+  IMP fakeStart = nullptr;
+  IMP originalStart = ReplaceEngineStart(
+      ^BOOL {
+        startAttempts++;
+        return startsSucceed;
+      },
+      &fakeStart);
+  NSInteger startResult = [audioDeviceModule startPlayout];
+  const BOOL playingAfterStart = audioDeviceModule.isPlaying;
+  startsSucceed = NO;
+  // Toggling voice processing restarts the running engine, and the start fails.
+  NSInteger restartResult = [audioDeviceModule setVoiceProcessingEnabled:NO];
+  const NSUInteger attemptsAfterRestart = startAttempts;
+  // Playout is still wanted, so the engine is rebuilt and the start retried.
+  NSInteger retryResult = [audioDeviceModule startPlayout];
+  const NSUInteger attemptsAfterRetry = startAttempts;
+  const BOOL playingAfterFailure = audioDeviceModule.isPlaying;
+  const BOOL recordingAfterFailure = audioDeviceModule.isRecording;
+  const BOOL engineRunningAfterFailure = audioDeviceModule.isEngineRunning;
+
+  // A config change while the failure is pending is committed without blocking
+  // on another start attempt, and reports success.
+  NSInteger setterResult = [audioDeviceModule
+      setMuteMode:RTC_OBJC_TYPE(RTCAudioEngineMuteModeInputMixer)];
+  const NSUInteger attemptsAfterSetter = startAttempts;
+
+  // Once starts succeed again, the next start rebuilds the engine and recovers.
+  startsSucceed = YES;
+  NSInteger recoveryResult = [audioDeviceModule startPlayout];
+  const BOOL playingAfterRecovery = audioDeviceModule.isPlaying;
+  const BOOL initializedAfterRecovery = audioDeviceModule.isPlayoutInitialized;
+
+  // Stopping after a failed restart needs no engine, so it must not try a
+  // start.
+  startsSucceed = NO;
+  NSInteger secondRestartResult =
+      [audioDeviceModule setVoiceProcessingEnabled:YES];
+  const NSUInteger attemptsBeforeStop = startAttempts;
+  NSInteger stopResult = [audioDeviceModule stopPlayout];
+  const NSUInteger attemptsAfterStop = startAttempts;
+  RestoreEngineStart(originalStart, fakeStart);
+
+  XCTAssertEqual(0, startResult);
+  XCTAssertTrue(playingAfterStart);
+  XCTAssertEqual(webrtc::kAudioEnginePlayoutStartError, restartResult);
+  XCTAssertFalse(playingAfterFailure);
+  XCTAssertFalse(recordingAfterFailure);
+  XCTAssertFalse(engineRunningAfterFailure);
+  XCTAssertEqual(webrtc::kAudioEnginePlayoutStartError, retryResult);
+  XCTAssertGreaterThan(attemptsAfterRetry, attemptsAfterRestart);
+  XCTAssertEqual(0, setterResult);
+  XCTAssertEqual(attemptsAfterRetry, attemptsAfterSetter);
+  XCTAssertEqual(0, recoveryResult);
+  XCTAssertTrue(playingAfterRecovery);
+  XCTAssertTrue(initializedAfterRecovery);
+  XCTAssertEqual(webrtc::kAudioEnginePlayoutStartError, secondRestartResult);
+  XCTAssertEqual(0, stopResult);
+  XCTAssertEqual(attemptsBeforeStop, attemptsAfterStop);
+  XCTAssertFalse(audioDeviceModule.isPlaying);
+  [peerConnection close];
 }
 
 @end
