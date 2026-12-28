@@ -1249,7 +1249,18 @@ cat > "$boot_root/ios/build/bots/scripts/iossim_util.py" <<'EOF'
     except subprocess.TimeoutExpired as e:
       msg = f"Manually booting simulator timed out after 120 seconds."
 EOF
+cat > "$boot_root/ios/build/bots/scripts/test_runner.py" <<'EOF'
+import os
+class SimulatorTestRunner:
+  @staticmethod
+  def kill_simulators():
+    """Kills all running simulators."""
+    raise SystemExit("killed")
+EOF
 "$ROOT/scripts/pin-ios-simulator-boot.sh" --src "$boot_root"
+kill_simulators=(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import test_runner; test_runner.SimulatorTestRunner.kill_simulators()' "$boot_root/ios/build/bots/scripts")
+CI=true "${kill_simulators[@]}"
+! env -u CI "${kill_simulators[@]}" 2>/dev/null || { echo "expected local runs to keep the simulator kill" >&2; exit 1; }
 grep -q 'timeout=240' "$boot_root/ios/build/bots/scripts/iossim_util.py"
 grep -q 'after 240 seconds' "$boot_root/ios/build/bots/scripts/iossim_util.py"
 "$ROOT/scripts/pin-ios-simulator-boot.sh" --src "$boot_root"
@@ -1264,6 +1275,12 @@ grep -q 'simulator boot timeout not found' "$boot_root/err" || {
   cat "$boot_root/err" >&2
   exit 1
 }
+printf '%s\n' 'import os' > "$boot_root/ios/build/bots/scripts/test_runner.py"
+if "$ROOT/scripts/pin-ios-simulator-boot.sh" --src "$boot_root" 2>"$boot_root/err"; then
+  echo "expected a moved simulator kill to fail" >&2
+  exit 1
+fi
+grep -q 'simulator kill not found' "$boot_root/err"
 rm -rf "$boot_root"
 # The wait must outlast a remount that starts after the first command, and
 # fail when the runtime never comes back.
