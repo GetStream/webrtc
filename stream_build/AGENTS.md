@@ -185,8 +185,9 @@ Windows is the only platform without an audio-only build. Adding it touches:
 A release that builds only some products copies the others from the latest
 non-draft, non-pre-release release of the same major.minor (the `github_release`
 job, `fill` step; it warns and publishes partially when there is none). The
-copies are not attested again. The downstream triggers follow the files the
-release holds: `WebRTC.xcframework.zip` triggers Swift, any Android AAR Android.
+copies are not attested again. The downstream triggers follow the files this
+run adds, built or copied, not ones an earlier run attached:
+`WebRTC.xcframework.zip` triggers Swift, any Android AAR Android.
 
 `make sbom` writes a CycloneDX 1.6 SBOM of the third-party code a build links
 (`SBOM=path`, default `$(PRODUCTS)/sbom-<platform>.cdx.json`). It asks

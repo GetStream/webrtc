@@ -895,7 +895,10 @@ for workflow in "$gha/workflows/_make.yml" "$gha/workflows/promote-release.yml";
   grep -q 'repositories: stream-video-swift-webrtc' "$workflow"
   grep -q 'repositories: stream-video-android-webrtc' "$workflow"
   grep -q 'permission-actions: write' "$workflow"
-  ! grep -q 'permission-contents' "$workflow"
+  if grep -q 'permission-contents' "$workflow"; then
+    echo "${workflow} must not request permission-contents" >&2
+    exit 1
+  fi
   grep -q 'steps.swift-token.outputs.token' "$workflow"
   grep -q 'steps.android-token.outputs.token' "$workflow"
   grep -q '^  trigger_swift_release:' "$workflow"
@@ -1280,7 +1283,10 @@ for workflow in "$gha/workflows/_make.yml" "$gha/workflows/promote-release.yml";
     exit 1
   }
   grep -q 'variant=all' "$workflow"
-  ! grep -qE 'variant=(default|repackaged)|promote_from_upstream_tag|release create "\$\{android_tag\}"' "$workflow"
+  if grep -qE 'variant=(default|repackaged)|promote_from_upstream_tag|release create "\$\{android_tag\}"' "$workflow"; then
+    echo "${workflow} must publish Android only through variant=all" >&2
+    exit 1
+  fi
 done
 ! grep -q 'android_namespace:' "$gha/workflows/build.yml"
 ! grep -q 'android_namespace:' "$gha/workflows/package.yml"
