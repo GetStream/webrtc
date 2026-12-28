@@ -3,8 +3,14 @@
 #
 # Run this after the tree is checked out and before the Android build.
 # stream_build, third_party, out, and build are left unchanged.
+# --keep-mtimes: a rewritten file keeps its modification time. Only for a tree
+# whose out/ was built from the same rewritten sources (a restored
+# io.getstream.webrtc build cache; pull-build-cache ages the sources first), so
+# ninja sees it as up to date. Without the flag a rewritten file gets a new
+# mtime, which is what makes ninja and GN rebuild after a build with the other
+# namespace in the same tree.
 #
-# Usage: rewrite-android-namespace.sh --src /path/to/webrtc/src --no-backup
+# Usage: rewrite-android-namespace.sh --src /path/to/webrtc/src --no-backup [--keep-mtimes]
 
 set -euo pipefail
 
@@ -40,6 +46,7 @@ FILE_EXTENSIONS=(
 )
 
 SKIP_BACKUP=false
+KEEP_MTIMES=false
 SRC_DIR=""
 
 print_status() {
@@ -143,6 +150,9 @@ replace_all_references() {
         -e "s|$OLD_LIB_NAME|$NEW_LIB_NAME|g" \
         -e "s|$OLD_JNI_UNDERSCORE|$NEW_JNI_UNDERSCORE|g" \
         "$file"
+      if [ "$KEEP_MTIMES" = true ]; then
+        touch -r "$file.bak" "$file"
+      fi
       rm -f "$file.bak"
       count=$((count + 1))
     done < <(find_pruned -type f -name "$ext" -print0)
@@ -260,8 +270,12 @@ while [[ $# -gt 0 ]]; do
       SKIP_BACKUP=true
       shift
       ;;
+    --keep-mtimes)
+      KEEP_MTIMES=true
+      shift
+      ;;
     --help|-h)
-      echo "Usage: $0 --src <webrtc-src> [--no-backup]"
+      echo "Usage: $0 --src <webrtc-src> [--no-backup] [--keep-mtimes]"
       echo "Rename org.webrtc to io.getstream.webrtc in the WebRTC src tree."
       exit 0
       ;;

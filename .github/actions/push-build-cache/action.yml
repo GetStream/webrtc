@@ -3,7 +3,7 @@ description: >
   Push the build cache for this platform, configuration, and kind.
   production is webrtc-build-cache-<configuration>-<platform>.
   test is webrtc-test-cache-<platform> and only accepts configuration
-  debug. audio-only is webrtc-build-cache-release-<platform>-audio-only
+  debug. audio-only is webrtc-build-cache-<configuration>-<platform>-audio-only
   (release). The caller needs contents: read and packages: write.
 
 inputs:
@@ -16,6 +16,10 @@ inputs:
   kind:
     description: production, test, or audio-only.
     required: true
+  namespace:
+    description: Android namespace the build ran in, org.webrtc or io.getstream.webrtc. Empty is org.webrtc. io.getstream.webrtc has its own images.
+    required: false
+    default: ""
   tag:
     description: Immutable registry tag. latest is rejected.
     required: true
@@ -30,7 +34,7 @@ runs:
   using: composite
   steps:
     - name: Install oras
-      uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
 
     - name: Install zstd
       shell: bash
@@ -67,6 +71,7 @@ runs:
         PLATFORM: ${{ inputs.platform }}
         CONFIGURATION: ${{ inputs.configuration }}
         KIND: ${{ inputs.kind }}
+        NAMESPACE: ${{ inputs.namespace }}
         CACHE_TAG: ${{ inputs.tag }}
         UPDATE_LATEST: ${{ inputs.update_latest }}
         GIT_REVISION: ${{ inputs.revision }}
@@ -77,7 +82,7 @@ runs:
         # Assign before export. export VAR="$(...)" returns the status of
         # export, so a failed build-image-for would push the git cache and
         # could move its latest tag.
-        CACHE_IMAGE="$("$script" build-image-for "$PLATFORM" "$CONFIGURATION" "$KIND")"
+        CACHE_IMAGE="$("$script" build-image-for "$PLATFORM" "$CONFIGURATION" "$KIND" "$NAMESPACE")"
         ARCHIVE_MEMBERS="$("$script" build-members-for "$PLATFORM" "$KIND")"
         ARCHIVE_ROOT="${GITHUB_WORKSPACE}"
         export CACHE_IMAGE ARCHIVE_ROOT ARCHIVE_MEMBERS
