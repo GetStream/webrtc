@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # A fresh GitHub macOS runner spends the first iOS simulator boot in data
 # migration. Chromium waits 120 seconds, then wipes the simulator and
-# xcodebuild hangs. Raise that wait before the iOS tests. This edits the
-# gclient checkout of src/ios, not the webrtc tree.
+# xcodebuild hangs. Raise that wait before the iOS tests.
+# Chromium also force-kills the simulator service around each suite. macOS can
+# then remount the iOS runtime, and the next simulator loses it. A CI machine
+# starts without simulators, so skip that kill on CI.
+# This edits the gclient checkout of src/ios, not the webrtc tree.
 set -euo pipefail
 
 SRC=""
@@ -20,7 +23,20 @@ import pathlib
 import re
 import sys
 
-path = pathlib.Path(sys.argv[1]) / "ios/build/bots/scripts/iossim_util.py"
+scripts = pathlib.Path(sys.argv[1]) / "ios/build/bots/scripts"
+runner = scripts / "test_runner.py"
+if not runner.is_file():
+    sys.exit(f"pin-ios-simulator-boot.sh: missing {runner}")
+kill = '    """Kills all running simulators."""\n'
+skip = kill + '    if os.environ.get("CI"):\n      return\n'
+text = runner.read_text()
+if skip not in text:
+    if text.count(kill) != 1:
+        sys.exit(f"pin-ios-simulator-boot.sh: simulator kill not found in {runner}")
+    runner.write_text(text.replace(kill, skip))
+    print(f"pinned {runner} to keep the simulator service on CI")
+
+path = scripts / "iossim_util.py"
 if not path.is_file():
     sys.exit(f"pin-ios-simulator-boot.sh: missing {path}")
 

@@ -1249,7 +1249,18 @@ cat > "$boot_root/ios/build/bots/scripts/iossim_util.py" <<'EOF'
     except subprocess.TimeoutExpired as e:
       msg = f"Manually booting simulator timed out after 120 seconds."
 EOF
+cat > "$boot_root/ios/build/bots/scripts/test_runner.py" <<'EOF'
+import os
+class SimulatorTestRunner:
+  @staticmethod
+  def kill_simulators():
+    """Kills all running simulators."""
+    raise SystemExit("killed")
+EOF
 "$ROOT/scripts/pin-ios-simulator-boot.sh" --src "$boot_root"
+kill_simulators=(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import test_runner; test_runner.SimulatorTestRunner.kill_simulators()' "$boot_root/ios/build/bots/scripts")
+CI=true "${kill_simulators[@]}"
+! env -u CI "${kill_simulators[@]}" 2>/dev/null || { echo "expected local runs to keep the simulator kill" >&2; exit 1; }
 grep -q 'timeout=240' "$boot_root/ios/build/bots/scripts/iossim_util.py"
 grep -q 'after 240 seconds' "$boot_root/ios/build/bots/scripts/iossim_util.py"
 "$ROOT/scripts/pin-ios-simulator-boot.sh" --src "$boot_root"
@@ -1264,7 +1275,42 @@ grep -q 'simulator boot timeout not found' "$boot_root/err" || {
   cat "$boot_root/err" >&2
   exit 1
 }
+printf '%s\n' 'import os' > "$boot_root/ios/build/bots/scripts/test_runner.py"
+if "$ROOT/scripts/pin-ios-simulator-boot.sh" --src "$boot_root" 2>"$boot_root/err"; then
+  echo "expected a moved simulator kill to fail" >&2
+  exit 1
+fi
+grep -q 'simulator kill not found' "$boot_root/err"
 rm -rf "$boot_root"
+# The wait must outlast a remount that starts after the first command, and
+# fail when the runtime never comes back.
+grep -q 'wait-ios-runtime.sh' "$ROOT/scripts/run-ios-tests.sh"
+runtime_root="$(mktemp -d)"
+printf '%s\n' '#!/bin/sh' 'echo x >> "$STUB_DIR/sleeps"' > "$runtime_root/sleep"
+cat > "$runtime_root/xcrun" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == "simctl list runtimes --json" ]] || exit 0
+polls=0
+[[ ! -f "$STUB_DIR/sleeps" ]] || polls="$(wc -l < "$STUB_DIR/sleeps")"
+available=true
+((polls < 15 || polls >= STUB_BACK)) || available=false
+echo '{"runtimes":[{"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-16-4","version":"16.4","isAvailable":true},'
+echo '{"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-26-5","version":"26.5.1","isAvailable":'"$available"'}]}'
+EOF
+chmod +x "$runtime_root/sleep" "$runtime_root/xcrun"
+wait_runtime() {
+  rm -f "$runtime_root/sleeps"
+  STUB_DIR="$runtime_root" STUB_BACK="$1" PATH="$runtime_root:$PATH" \
+    "$ROOT/scripts/wait-ios-runtime.sh" --version 26.5 >"$runtime_root/out" 2>&1
+}
+wait_runtime 20
+grep -q 'available after 65 polls' "$runtime_root/out"
+if wait_runtime 999; then
+  echo "expected an unavailable iOS runtime to fail" >&2
+  exit 1
+fi
+grep -q 'did not stay available' "$runtime_root/out"
+rm -rf "$runtime_root"
 grep -q 'env -u TARGET' "$ROOT/Makefile"
 grep -q 'libjingle_peerconnection_so/libstream_jingle_peerconnection_so' "$ROOT/Makefile"
 grep -q 'io.getstream.webrtc' "$gha/workflows/_make.yml"
