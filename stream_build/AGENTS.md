@@ -221,6 +221,7 @@ version, so they survive promote-release.
 - `scripts/package-windows.sh` — copy Windows libs
 - `scripts/sbom.py` — `collect` a platform SBOM after build, `finalize` one per release file
 - `scripts/run-ios-tests.sh`
+- `scripts/wait-ios-runtime.sh` — on CI, wait until the iOS simulator runtime stays available
 - `scripts/check.sh`
 
 Required tree (gclient parent **must** be named `webrtc`, checkout **must**

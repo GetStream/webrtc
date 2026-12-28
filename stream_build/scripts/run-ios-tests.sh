@@ -120,6 +120,10 @@ PY
 if [[ -z "$SIMULATOR_VERSION" ]]; then
   SIMULATOR_VERSION="$(compiled_ios_sdk)"
 fi
+# A developer Mac has its runtimes mounted already.
+if [[ -n "${CI:-}" ]]; then
+  "${SCRIPT_DIR}/wait-ios-runtime.sh" --version "$SIMULATOR_VERSION"
+fi
 if [[ -z "$SIMULATOR_PLATFORM" ]]; then
   selected="$(pick_simulator)"
   SIMULATOR_PLATFORM="${selected%%$'\t'*}"
