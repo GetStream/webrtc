@@ -254,16 +254,19 @@ jobs:
           # cut from any branch. The release below omits target_commitish
           # because the tag already exists.
           source_tag="$(jq -r '.tag_name' promotion/source-release.json)"
+          # GitHub's git endpoint rejects bearer tokens. It needs Basic auth.
+          git_auth="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${git_auth}"
           tag_repo="$(mktemp -d)"
           git init --bare "${tag_repo}" >/dev/null
           git -C "${tag_repo}" remote add origin \
             "https://github.com/${GITHUB_REPOSITORY}.git"
           git -C "${tag_repo}" \
-            -c "http.extraheader=AUTHORIZATION: bearer ${GITHUB_TOKEN}" \
+            -c "http.extraheader=AUTHORIZATION: basic ${git_auth}" \
             fetch --depth=1 origin \
             "+refs/tags/${source_tag}:refs/tags/${source_tag}"
           git -C "${tag_repo}" \
-            -c "http.extraheader=AUTHORIZATION: bearer ${GITHUB_TOKEN}" \
+            -c "http.extraheader=AUTHORIZATION: basic ${git_auth}" \
             push origin \
             "refs/tags/${source_tag}:refs/tags/${RELEASE_VERSION}"
           created_target_ref=true
