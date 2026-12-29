@@ -12,6 +12,7 @@
 #include "api/video/video_codec_type.h"
 #include "api/video/video_frame_metadata.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -1534,6 +1535,234 @@ TEST(DefaultEncryptionManager, DecodeTooShortForwardsAsUnencrypted) {
   EXPECT_TRUE(HasEvent(
       observer->Take(),
       DefaultEncryptionManager::E2eeEventType::kUnencryptedFrame));
+}
+
+namespace {
+
+const std::vector<uint8_t> kSfuMarker =
+    ParseHex("a1a2a3a4a5a6a7a8a9aaabacadaeafb0");
+const std::vector<uint8_t> kOtherSfuMarker =
+    ParseHex("b1b2b3b4b5b6b7b8b9babbbcbdbebfc0");
+
+std::vector<uint8_t> OpusSilence() {
+  std::vector<uint8_t> frame(80, 0);
+  frame[0] = 0xf8;
+  frame[1] = 0xff;
+  frame[2] = 0xfe;
+  return frame;
+}
+
+std::vector<uint8_t> Marked(std::vector<uint8_t> payload,
+                            const std::vector<uint8_t>& marker) {
+  payload.insert(payload.end(), marker.begin(), marker.end());
+  return payload;
+}
+
+}  // namespace
+
+TEST(DefaultEncryptionManager, DecodeStripsMarkerFromKnownSfuFrames) {
+  auto manager = make_ref_counted<DefaultEncryptionManager>();
+  auto observer = make_ref_counted<RecordingManagerObserver>();
+  manager->SetObserver(observer);
+  const auto vp8 = ParseHex(
+      "1002009d012a08000800004708858588858488020200 0c0d6000feffab5080");
+  const auto h264 = ParseHex(
+      "00000001 6742c01f0fd91f888884000003000400000300c83c60c920 "
+      "00000001 6887cb83cb20 00000001 6588840af2628000a7be");
+
+  const auto expect_decoded = [&](FrameCryptoInput in,
+                                  const std::vector<uint8_t>& payload) {
+    in.sfu_frame_marker = kSfuMarker;
+    Buffer out;
+    FrameCryptionState state = kNew;
+    EXPECT_TRUE(manager->Decrypt(in, out, &state));
+    EXPECT_EQ(state, kOk);
+    EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.end()), payload);
+  };
+  const auto marked_opus = Marked(OpusSilence(), kSfuMarker);
+  const auto marked_vp8 = Marked(vp8, kSfuMarker);
+  const auto marked_h264 = Marked(h264, kSfuMarker);
+  expect_decoded(MakeAudioInput("p", marked_opus), OpusSilence());
+  expect_decoded(MakeVideoInput("p", marked_vp8, kVideoCodecVP8, true), vp8);
+  expect_decoded(MakeVideoInput("p", marked_h264, kVideoCodecH264, true), h264);
+  EXPECT_TRUE(observer->Take().empty());
+}
+
+TEST(DefaultEncryptionManager, DecodeDropsUnknownPayloadWithSfuMarker) {
+  auto manager = make_ref_counted<DefaultEncryptionManager>();
+  auto observer = make_ref_counted<RecordingManagerObserver>();
+  manager->SetObserver(observer);
+  for (const auto& payload : {ParseHex("78aabbccdd"), ParseHex("")}) {
+    const auto frame = Marked(payload, kSfuMarker);
+    auto in = MakeAudioInput("p", frame);
+    in.sfu_frame_marker = kSfuMarker;
+    Buffer out;
+    FrameCryptionState state = kOk;
+    EXPECT_FALSE(manager->Decrypt(in, out, &state));
+    EXPECT_EQ(state, kNew);
+    EXPECT_EQ(out.size(), 0u);
+  }
+  EXPECT_TRUE(observer->Take().empty());
+}
+
+TEST(DefaultEncryptionManager, DecodeDropsEncryptedFrameWithSfuMarker) {
+  auto manager = make_ref_counted<DefaultEncryptionManager>("p");
+  auto observer = make_ref_counted<RecordingManagerObserver>();
+  manager->SetObserver(observer);
+  ASSERT_TRUE(manager->SetKeyWithIvPrefix("p", 0, kJsKey, kJsPrefix));
+  const auto plaintext = ParseHex("78aabbccdd");
+  Buffer enc;
+  FrameCryptionState state = kNew;
+  ASSERT_TRUE(manager->Encrypt(MakeAudioInput("p", plaintext), enc, &state));
+  const std::vector<uint8_t> encrypted(enc.begin(), enc.end());
+
+  const auto marked = Marked(encrypted, kSfuMarker);
+  auto in = MakeAudioInput("p", marked);
+  in.sfu_frame_marker = kSfuMarker;
+  Buffer out;
+  EXPECT_FALSE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kNew);
+
+  // The same frame without the marker still decrypts: the drop did not use up
+  // its replay slot.
+  in.data = encrypted;
+  EXPECT_TRUE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kOk);
+  EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.end()), plaintext);
+  EXPECT_TRUE(observer->Take().empty());
+}
+
+TEST(DefaultEncryptionManager, DecodeDropsPartialFrameBeforeKnownSfuFrame) {
+  // The track closed in the middle of a frame: the blank frame follows the
+  // part that was already sent.
+  auto manager = make_ref_counted<DefaultEncryptionManager>("p");
+  auto observer = make_ref_counted<RecordingManagerObserver>();
+  manager->SetObserver(observer);
+  ASSERT_TRUE(manager->SetKeyWithIvPrefix("p", 0, kJsKey, kJsPrefix));
+  const auto blank = ParseHex(
+      "1002009d012a08000800004708858588858488020200 0c0d6000feffab5080");
+  std::vector<uint8_t> plaintext(200, 0x5a);
+  std::copy(blank.begin(), blank.begin() + 10, plaintext.begin());
+  Buffer enc;
+  FrameCryptionState state = kNew;
+  ASSERT_TRUE(manager->Encrypt(
+      MakeVideoInput("p", plaintext, kVideoCodecVP8, true), enc, &state));
+  const std::vector<uint8_t> encrypted(enc.begin(), enc.end());
+
+  std::vector<uint8_t> joined(encrypted.begin(), encrypted.begin() + 100);
+  joined.insert(joined.end(), blank.begin(), blank.end());
+  joined = Marked(joined, kSfuMarker);
+  auto in = MakeVideoInput("p", joined, kVideoCodecVP8, true);
+  in.sfu_frame_marker = kSfuMarker;
+  Buffer out;
+  EXPECT_FALSE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kNew);
+  EXPECT_EQ(out.size(), 0u);
+
+  // The next frame, a whole blank one, is decoded.
+  const auto marked = Marked(blank, kSfuMarker);
+  in.data = marked;
+  EXPECT_TRUE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kOk);
+  EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.end()), blank);
+  EXPECT_TRUE(observer->Take().empty());
+}
+
+TEST(DefaultEncryptionManager, DecodeSfuFrameWithoutMarkerIsStillUnencrypted) {
+  // The SFU did not send a marker, or this frame does not carry it.
+  const struct {
+    std::vector<uint8_t> frame;
+    std::vector<uint8_t> marker;
+  } kCases[] = {{OpusSilence(), {}},
+                {Marked(OpusSilence(), kSfuMarker), {}},
+                {OpusSilence(), kSfuMarker}};
+  for (const auto& test : kCases) {
+    auto manager = make_ref_counted<DefaultEncryptionManager>();
+    auto observer = make_ref_counted<RecordingManagerObserver>();
+    manager->SetObserver(observer);
+    auto in = MakeAudioInput("p", test.frame);
+    in.sfu_frame_marker = test.marker;
+    Buffer out;
+    FrameCryptionState state = kNew;
+    EXPECT_TRUE(manager->Decrypt(in, out, &state));
+    EXPECT_EQ(state, kUnencrypted);
+    EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.end()), test.frame);
+    EXPECT_TRUE(HasEvent(
+        observer->Take(),
+        DefaultEncryptionManager::E2eeEventType::kUnencryptedFrame));
+  }
+}
+
+TEST(DefaultEncryptionManager, LegacyDecodeIgnoresSfuMarker) {
+  auto keys = make_ref_counted<DefaultKeyProviderImpl>(KeyProviderOptions());
+  auto manager = make_ref_counted<DefaultEncryptionManager>(
+      FrameCryptorTransformer::Algorithm::kAesGcm, keys);
+  const auto frame = Marked(OpusSilence(), kSfuMarker);
+  auto in = MakeAudioInput("p", frame);
+  in.sfu_frame_marker = kSfuMarker;
+  Buffer out;
+  FrameCryptionState state = kNew;
+  EXPECT_FALSE(manager->Decrypt(in, out, &state));
+  EXPECT_EQ(state, kDecryptionFailed);
+}
+
+TEST(DefaultEncryptionManager, TwoDecryptorsKeepTheirOwnSfuMarker) {
+  // A migration: the same person is received on two connections at once.
+  AutoThread main;
+  auto manager = make_ref_counted<DefaultEncryptionManager>("local");
+  auto observer = make_ref_counted<RecordingManagerObserver>();
+  manager->SetObserver(observer);
+  const auto audio = FrameCryptorTransformer::TrackType::kAudio;
+  auto old_receiver =
+      manager->CreateDecryptor(Thread::Current(), "p", audio, kSfuMarker);
+  auto new_receiver =
+      manager->CreateDecryptor(Thread::Current(), "p", audio, kOtherSfuMarker);
+  ASSERT_TRUE(old_receiver);
+  ASSERT_TRUE(new_receiver);
+
+  const auto receive = [&](const scoped_refptr<FrameCryptorTransformer>& to,
+                           const std::vector<uint8_t>& marker) {
+    auto sink = make_ref_counted<RecordingSink>();
+    static_cast<FrameTransformerInterface*>(to.get())
+        ->RegisterTransformedFrameCallback(sink);
+    auto frame = std::make_unique<FakeAudioFrame>();
+    frame->payload = Marked(OpusSilence(), marker);
+    frame->direction = TransformableFrameInterface::Direction::kReceiver;
+    PushFrame(to, std::move(frame));
+    manager->WaitUntilIdleForTest();
+    EXPECT_EQ(sink->count(), 1);
+    return sink->last();
+  };
+  EXPECT_EQ(receive(old_receiver, kSfuMarker), OpusSilence());
+  EXPECT_EQ(receive(new_receiver, kOtherSfuMarker), OpusSilence());
+  EXPECT_EQ(receive(old_receiver, kSfuMarker), OpusSilence());
+  EXPECT_TRUE(observer->Take().empty());
+
+  // The marker of the other connection means nothing here: the frame is plain
+  // cleartext, forwarded as it came and reported.
+  EXPECT_EQ(receive(new_receiver, kSfuMarker),
+            Marked(OpusSilence(), kSfuMarker));
+  EXPECT_TRUE(
+      HasEvent(observer->Take(),
+               DefaultEncryptionManager::E2eeEventType::kUnencryptedFrame));
+}
+
+TEST(DefaultEncryptionManager, DecryptorDropsUnknownFrameWithSfuMarker) {
+  AutoThread main;
+  auto manager = make_ref_counted<DefaultEncryptionManager>("local");
+  auto receiver = manager->CreateDecryptor(
+      Thread::Current(), "p", FrameCryptorTransformer::TrackType::kAudio,
+      kSfuMarker);
+  ASSERT_TRUE(receiver);
+  auto sink = make_ref_counted<RecordingSink>();
+  static_cast<FrameTransformerInterface*>(receiver.get())
+      ->RegisterTransformedFrameCallback(sink);
+  auto frame = std::make_unique<FakeAudioFrame>();
+  frame->payload = Marked(ParseHex("78aabbccdd"), kSfuMarker);
+  frame->direction = TransformableFrameInterface::Direction::kReceiver;
+  PushFrame(receiver, std::move(frame));
+  manager->WaitUntilIdleForTest();
+  EXPECT_EQ(sink->count(), 0);
 }
 
 TEST(DefaultEncryptionManager, DecodeRbspUnescapeShorterThanTrailerThenRecovers) {

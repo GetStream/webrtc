@@ -225,6 +225,21 @@ RTC_OBJC_EXPORT
       trackType:(nullable NSNumber *)trackType
           error:(NSError **)error NS_SWIFT_NAME(decrypt(_:userId:trackType:));
 
+/**
+ * `sfuFrameMarker` is what the SFU puts at the end of the frames it makes
+ * itself (silence on mute, a blank key frame on close). A marked frame that is
+ * one of those is decoded without `e2ee.unencrypted_frame`; any other marked frame is
+ * dropped. The marker belongs to the SFU connection of `receiver`: pass the one
+ * from that connection's join response. Nil or empty: no marker, same as the
+ * methods above. Call again to change it.
+ */
+- (BOOL)decrypt:(RTC_OBJC_TYPE(RTCRtpReceiver) *)receiver
+         userId:(NSString *)userId
+      trackType:(nullable NSNumber *)trackType
+ sfuFrameMarker:(nullable NSData *)sfuFrameMarker
+          error:(NSError **)error
+    NS_SWIFT_NAME(decrypt(_:userId:trackType:sfuFrameMarker:));
+
 - (BOOL)enablePerformanceReporting:(BOOL)enabled
                              error:(NSError **)error
     NS_SWIFT_NAME(enablePerformanceReporting(_:));

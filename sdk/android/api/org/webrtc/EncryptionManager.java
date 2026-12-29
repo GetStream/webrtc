@@ -307,6 +307,18 @@ public class EncryptionManager implements E2EEManager {
 
   @Override
   public void decrypt(RtpReceiver receiver, String userId, @Nullable TrackType trackType) {
+    decrypt(receiver, userId, trackType, null);
+  }
+
+  /**
+   * {@code sfuFrameMarker} is what the SFU puts at the end of the frames it makes itself (silence
+   * on mute, a blank key frame on close). A marked frame that is one of those is decoded without
+   * {@code e2ee.unencrypted_frame}; any other marked frame is dropped. The marker belongs to the
+   * SFU connection of {@code receiver}: pass the one from that connection's join response. Null or
+   * empty: no marker, same as the methods above. Call again to change it.
+   */
+  public void decrypt(RtpReceiver receiver, String userId, @Nullable TrackType trackType,
+      @Nullable byte[] sfuFrameMarker) {
     checkUsable();
     if (receiver == null) {
       throw new NullPointerException("receiver");
@@ -317,7 +329,7 @@ public class EncryptionManager implements E2EEManager {
     // Same sentinel as encrypt: omitted trackType → audio vs video from RTP.
     int track = trackType == null ? -1 : trackType.getValue();
     if (!EncryptionManagerJni.get().decrypt(
-            nativeManager, receiver.getNativeRtpReceiver(), userId, track)) {
+            nativeManager, receiver.getNativeRtpReceiver(), userId, track, sfuFrameMarker)) {
       throw new IllegalStateException("failed to attach decrypt transform");
     }
   }
@@ -388,7 +400,8 @@ public class EncryptionManager implements E2EEManager {
     void removeAllKeys(long managerPointer, String userId);
     void removeSharedKey(long managerPointer, int keyIndex);
     boolean encrypt(long managerPointer, long senderPointer, String codec, int trackType);
-    boolean decrypt(long managerPointer, long receiverPointer, String userId, int trackType);
+    boolean decrypt(long managerPointer, long receiverPointer, String userId, int trackType,
+        @Nullable byte[] sfuFrameMarker);
     boolean enablePerformanceReporting(long managerPointer, boolean enabled);
     void requestKeyState(long managerPointer);
     long setObserver(long managerPointer, Observer observer);

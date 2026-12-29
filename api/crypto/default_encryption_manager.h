@@ -155,6 +155,8 @@ class RTC_EXPORT DefaultEncryptionManager : public EncryptionManager {
   // `codec` pins the encode-side clear-byte rule (`opus`/`vp8`/`vp9`/`h264`).
   // Omit it (or pass empty) to read the codec from each encoded frame.
   // `signaling_thread` may be nullptr: attach then uses crypto_task_queue().
+  // `sfu_frame_marker` is the marker of the SFU connection the receiver is
+  // on (see FrameCryptorTransformer::SetSfuFrameMarker). Trailer format only.
   scoped_refptr<FrameCryptorTransformer> CreateEncryptor(
       Thread* signaling_thread,
       FrameCryptorTransformer::TrackType track_type,
@@ -162,7 +164,8 @@ class RTC_EXPORT DefaultEncryptionManager : public EncryptionManager {
   scoped_refptr<FrameCryptorTransformer> CreateDecryptor(
       Thread* signaling_thread,
       std::string_view participant_id,
-      FrameCryptorTransformer::TrackType track_type);
+      FrameCryptorTransformer::TrackType track_type,
+      ArrayView<const uint8_t> sfu_frame_marker = {});
 
   // Tests only: pin the 8-byte IV prefix instead of drawing it from CSPRNG,
   // so ciphertext can be compared to a known vector.
@@ -267,11 +270,12 @@ class RTC_EXPORT DefaultEncryptionManager : public EncryptionManager {
     std::map<int, int> fail_counts;
     bool failure_reported = false;
     bool stalled = false;
-    // Last time we emitted each throttled event (1s gap).
+    // Last time we emitted each throttled event or log line (1s gap).
     std::map<int, std::optional<int64_t>> missing_key_ms;
     std::optional<int64_t> failure_ms;
     std::optional<int64_t> cleartext_ms;
     std::optional<int64_t> version_ms;
+    std::optional<int64_t> sfu_marker_ms;
   };
   std::map<TrackId, DecodeTrackState> decode_tracks_;
   std::map<TrackId, bool> encode_failed_latched_;

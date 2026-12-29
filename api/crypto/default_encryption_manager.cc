@@ -29,6 +29,7 @@
 
 #include "api/crypto/frame_crypto_codec.h"
 #include "api/crypto/frame_crypto_replay.h"
+#include "api/crypto/frame_crypto_sfu_marker.h"
 #include "api/crypto/frame_crypto_trailer.h"
 #include "api/task_queue/pending_task_safety_flag.h"
 #include "api/units/time_delta.h"
@@ -415,7 +416,8 @@ scoped_refptr<FrameCryptorTransformer> DefaultEncryptionManager::CreateEncryptor
 scoped_refptr<FrameCryptorTransformer> DefaultEncryptionManager::CreateDecryptor(
     Thread* signaling_thread,
     std::string_view participant_id,
-    FrameCryptorTransformer::TrackType track_type) {
+    FrameCryptorTransformer::TrackType track_type,
+    ArrayView<const uint8_t> sfu_frame_marker) {
   // participant_id is the remote sender. Decode looks up keys under that id.
   if (IsDisposed() || participant_id.empty()) {
     return nullptr;
@@ -424,6 +426,8 @@ scoped_refptr<FrameCryptorTransformer> DefaultEncryptionManager::CreateDecryptor
   scoped_refptr<FrameCryptorTransformer> cryptor(new FrameCryptorTransformer(
       thread, std::string(participant_id), track_type,
       scoped_refptr<EncryptionManager>(this)));
+  cryptor->SetSfuFrameMarker(
+      std::vector<uint8_t>(sfu_frame_marker.begin(), sfu_frame_marker.end()));
   cryptor->SetEnabled(true);
   return cryptor;
 }
@@ -948,6 +952,25 @@ bool DefaultEncryptionManager::DecryptFramed(const FrameCryptoInput& in,
   const TrackId track{std::string(in.participant_id), in.track_type};
   DecodeTrackState& dec = decode_tracks_[track];
   const int64_t now = TimeMillis();
+
+  // Before the trailer: a frame with the marker is never decrypted and never
+  // forwarded as cleartext. Anyone who learned the marker could otherwise send
+  // plaintext media that skips the unencrypted-frame event.
+  if (EndsWithSfuFrameMarker(in.data, in.sfu_frame_marker)) {
+    const auto payload =
+        in.data.subspan(0, in.data.size() - in.sfu_frame_marker.size());
+    if (!IsKnownSfuFrame(payload, in.media_type)) {
+      if (ThrottleFire(&dec.sfu_marker_ms, now)) {
+        RTC_LOG(LS_WARNING) << "Dropped a marked frame of " << payload.size()
+                            << " bytes: not a known SFU frame.";
+      }
+      *state = kNew;
+      return false;
+    }
+    out.SetData(payload.data(), payload.size());
+    *state = kOk;
+    return true;
+  }
 
   auto trailer = ReadFrameTrailer(in.data);
   if (!trailer) {

@@ -457,6 +457,11 @@ void FrameCryptorTransformer::SetEncodeCodec(std::string codec) {
   }
 }
 
+void FrameCryptorTransformer::SetSfuFrameMarker(std::vector<uint8_t> marker) {
+  webrtc::MutexLock lock(&mutex_);
+  sfu_frame_marker_ = std::move(marker);
+}
+
 void FrameCryptorTransformer::Transform(
     std::unique_ptr<webrtc::TransformableFrameInterface> frame) {
   webrtc::MutexLock lock(&sink_mutex_);
@@ -607,6 +612,7 @@ void FrameCryptorTransformer::decryptFrame(
       FrameCryptorTransformer::TrackType::kAudio;
   webrtc::scoped_refptr<EncryptionManager> manager;
   webrtc::scoped_refptr<webrtc::TransformedFrameCallback> sink_callback;
+  std::vector<uint8_t> sfu_frame_marker;
   {
     webrtc::MutexLock lock(&mutex_);
     enabled_cryption = enabled_cryption_;
@@ -614,6 +620,7 @@ void FrameCryptorTransformer::decryptFrame(
     track_type = track_type_;
     manager = encryption_manager_;
     sink_callback = SinkFor(frame.get());
+    sfu_frame_marker = sfu_frame_marker_;
   }
   if (sink_callback == nullptr) {
     if (last_dec_error_ != FrameCryptionState::kInternalError) {
@@ -637,6 +644,7 @@ void FrameCryptorTransformer::decryptFrame(
   FrameCryptoInput input = MakeCryptoInput(frame.get(), type_, track_type,
                                            key_index, participant_id_,
                                            std::nullopt);
+  input.sfu_frame_marker = sfu_frame_marker;
   Buffer out;
   FrameCryptionState state = kNew;
   if (!manager->Decrypt(input, out, &state)) {

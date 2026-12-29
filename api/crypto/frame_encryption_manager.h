@@ -53,6 +53,9 @@ struct FrameCryptoInput {
   uint32_t rtp_timestamp = 0;
   int key_index = 0;
   std::string_view participant_id;
+  // Decode only: the bytes the SFU puts at the end of the frames it makes
+  // itself on this receiver's connection. Empty when it does not mark them.
+  ArrayView<const uint8_t> sfu_frame_marker;
 };
 
 // Injected into FrameCryptorTransformer. Integrators implement this (or use

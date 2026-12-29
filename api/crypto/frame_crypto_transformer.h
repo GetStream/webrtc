@@ -442,6 +442,11 @@ class RTC_EXPORT FrameCryptorTransformer
   // Pin the encode-side codec name (JS encrypt(sender, codec)). Empty
   // clears the pin and we read the codec from the frame instead.
   void SetEncodeCodec(std::string codec);
+  // Decode only: how to recognise the frames the SFU makes itself. Belongs to
+  // the SFU connection of this receiver, so it is held here and not on the
+  // manager: during a migration two connections with different markers are
+  // alive. Empty means the SFU does not mark them.
+  void SetSfuFrameMarker(std::vector<uint8_t> marker);
   virtual void RegisterFrameCryptorTransformerObserver(
       webrtc::scoped_refptr<FrameCryptorTransformerObserver> observer) {
     webrtc::MutexLock lock(&mutex_);
@@ -533,6 +538,7 @@ class RTC_EXPORT FrameCryptorTransformer
   webrtc::scoped_refptr<FrameCryptorTransformerObserver> observer_;
   // Encode-only pin from encrypt(sender, codec). Empty/absent → frame codec.
   std::optional<std::string> encode_codec_;
+  std::vector<uint8_t> sfu_frame_marker_ RTC_GUARDED_BY(mutex_);
   FrameCryptionState last_enc_error_ = FrameCryptionState::kNew;
   FrameCryptionState last_dec_error_ = FrameCryptionState::kNew;
 };

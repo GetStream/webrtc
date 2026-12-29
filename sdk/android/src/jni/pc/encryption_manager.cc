@@ -59,9 +59,9 @@ FrameCryptorTransformer::TrackType ResolveTrackType(int track_type,
                                    : FrameCryptorTransformer::TrackType::kVideo;
 }
 
-std::vector<uint8_t> KeyBytes(JNIEnv* env,
-                              const JavaParamRef<jbyteArray>& j_key) {
-  std::vector<int8_t> raw = JavaToNativeByteArray(env, j_key);
+std::vector<uint8_t> ToBytes(JNIEnv* env,
+                             const JavaParamRef<jbyteArray>& j_bytes) {
+  std::vector<int8_t> raw = JavaToNativeByteArray(env, j_bytes);
   return std::vector<uint8_t>(raw.begin(), raw.end());
 }
 
@@ -196,7 +196,7 @@ static jboolean JNI_EncryptionManager_SetKey(
   if (!manager || j_user_id.is_null() || j_key.is_null()) {
     return false;
   }
-  auto key = KeyBytes(env, j_key);
+  auto key = ToBytes(env, j_key);
   return manager->SetKey(JavaToNativeString(env, j_user_id), j_key_index, key);
 }
 
@@ -209,7 +209,7 @@ static jboolean JNI_EncryptionManager_SetSharedKey(
   if (!manager || j_key.is_null()) {
     return false;
   }
-  auto key = KeyBytes(env, j_key);
+  auto key = ToBytes(env, j_key);
   return manager->SetSharedKey(j_key_index, key);
 }
 
@@ -280,7 +280,8 @@ static jboolean JNI_EncryptionManager_Decrypt(
     jlong native_manager,
     jlong native_receiver,
     const JavaParamRef<jstring>& j_user_id,
-    jint j_track_type) {
+    jint j_track_type,
+    const JavaParamRef<jbyteArray>& j_sfu_frame_marker) {
   auto* manager = NativeManager(native_manager);
   auto* receiver = reinterpret_cast<RtpReceiverInterface*>(native_receiver);
   if (!manager || !receiver || j_user_id.is_null()) {
@@ -290,10 +291,14 @@ static jboolean JNI_EncryptionManager_Decrypt(
     return false;
   }
   std::string user_id = JavaToNativeString(env, j_user_id);
+  std::vector<uint8_t> sfu_frame_marker;
+  if (!j_sfu_frame_marker.is_null()) {
+    sfu_frame_marker = ToBytes(env, j_sfu_frame_marker);
+  }
   // Same as encrypt: no factory, so the transformer uses crypto_task_queue().
   scoped_refptr<FrameCryptorTransformer> cryptor = manager->CreateDecryptor(
-      nullptr, user_id,
-      ResolveTrackType(j_track_type, receiver->media_type()));
+      nullptr, user_id, ResolveTrackType(j_track_type, receiver->media_type()),
+      sfu_frame_marker);
   if (!cryptor) {
     return false;
   }

@@ -17,7 +17,13 @@
 #import <Foundation/Foundation.h>
 #import <XCTest/XCTest.h>
 
+#import "api/peerconnection/RTCConfiguration.h"
 #import "api/peerconnection/RTCEncryptionManager.h"
+#import "api/peerconnection/RTCMediaConstraints.h"
+#import "api/peerconnection/RTCPeerConnection.h"
+#import "api/peerconnection/RTCPeerConnectionFactory.h"
+#import "api/peerconnection/RTCRtpReceiver.h"
+#import "api/peerconnection/RTCRtpTransceiver.h"
 
 @interface RTCEncryptionManagerTestDelegate : NSObject <RTC_OBJC_TYPE(RTCEncryptionManagerDelegate)>
 @property(nonatomic) NSMutableArray<RTC_OBJC_TYPE(RTCE2eeEvent) *> *events;
@@ -101,6 +107,55 @@
                            error:&error]);
   XCTAssertEqual(error.code,
                  RTC_OBJC_TYPE(RTCEncryptionManagerErrorCodeDisposed));
+}
+
+- (void)testDecryptWithSfuFrameMarker {
+  RTC_OBJC_TYPE(RTCPeerConnectionFactory) *factory =
+      [[RTC_OBJC_TYPE(RTCPeerConnectionFactory) alloc] init];
+  RTC_OBJC_TYPE(RTCConfiguration) *config =
+      [[RTC_OBJC_TYPE(RTCConfiguration) alloc] init];
+  config.sdpSemantics = RTCSdpSemanticsUnifiedPlan;
+  RTC_OBJC_TYPE(RTCMediaConstraints) *constraints =
+      [[RTC_OBJC_TYPE(RTCMediaConstraints) alloc]
+          initWithMandatoryConstraints:@{}
+                   optionalConstraints:nil];
+  RTC_OBJC_TYPE(RTCPeerConnection) *peerConnection =
+      [factory peerConnectionWithConfiguration:config
+                                   constraints:constraints
+                                      delegate:nil];
+  RTC_OBJC_TYPE(RTCRtpReceiver) *receiver =
+      [peerConnection addTransceiverOfType:RTCRtpMediaTypeAudio].receiver;
+  XCTAssertNotNil(receiver);
+  RTC_OBJC_TYPE(RTCEncryptionManager) *manager =
+      [RTC_OBJC_TYPE(RTCEncryptionManager) createWithUserId:@"local" error:nil];
+
+  uint8_t bytes[] = {1, 2, 3, 4};
+  NSError *error = nil;
+  NSArray<NSData *> *markers =
+      @[ [NSData dataWithBytes:bytes length:sizeof(bytes)], [NSData data] ];
+  for (NSData *marker in markers) {
+    XCTAssertTrue([manager decrypt:receiver
+                            userId:@"remote"
+                         trackType:nil
+                    sfuFrameMarker:marker
+                             error:&error]);
+  }
+  XCTAssertTrue([manager decrypt:receiver
+                          userId:@"remote"
+                       trackType:nil
+                  sfuFrameMarker:nil
+                           error:&error]);
+  XCTAssertNil(error);
+
+  [manager dispose];
+  XCTAssertFalse([manager decrypt:receiver
+                           userId:@"remote"
+                        trackType:nil
+                   sfuFrameMarker:nil
+                            error:&error]);
+  XCTAssertEqual(error.code,
+                 RTC_OBJC_TYPE(RTCEncryptionManagerErrorCodeDisposed));
+  [peerConnection close];
 }
 
 @end
