@@ -193,7 +193,22 @@ jobs:
           jq -S -s 'sort_by(.name)' promotion/downloaded-assets.jsonl \
             > promotion/downloaded-assets.json
 
+      # GITHUB_TOKEN cannot create a tag on a commit whose workflow files differ
+      # from the branches, and it cannot be granted the workflows permission.
+      - name: Generate WebRTC bot token
+        id: webrtc-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WEBRTC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.WEBRTC_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: webrtc
+          permission-contents: write
+          permission-workflows: write
+
       - name: Create final GitHub release
+        env:
+          GITHUB_TOKEN: ${{ steps.webrtc-token.outputs.token }}
         run: |
           set -euo pipefail
 
@@ -248,11 +263,8 @@ jobs:
           }
           trap cleanup_target_ref EXIT
 
-          # POST /git/refs rejects GITHUB_TOKEN for a commit that is not a
-          # branch tip. Push the source release's existing tag instead. The
-          # commit is already in the repository, so this works for a release
-          # cut from any branch. The release below omits target_commitish
-          # because the tag already exists.
+          # Push the source release's existing tag under the new name. The
+          # release below omits target_commitish because the tag already exists.
           source_tag="$(jq -r '.tag_name' promotion/source-release.json)"
           # GitHub's git endpoint rejects bearer tokens. It needs Basic auth.
           git_auth="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)"
