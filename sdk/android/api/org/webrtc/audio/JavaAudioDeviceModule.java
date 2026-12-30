@@ -387,8 +387,8 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
    *
    * <p>Muted buffers bypass the processor. With no processor, playback is unchanged. An
    * Exception from the processor silences the current buffer and disables processing until the
-   * next playback thread starts; subsequent buffers play unprocessed. PlaybackSamplesReadyCallback
-   * observes the resulting samples after the write. Each output should own its processor instance.
+   * next playback thread starts; subsequent buffers play unprocessed. Each output should own its
+   * processor instance.
    */
   public interface PlaybackAudioProcessor {
     void process(android.media.AudioTrack audioTrack, ByteBuffer buffer, int sizeInBytes);

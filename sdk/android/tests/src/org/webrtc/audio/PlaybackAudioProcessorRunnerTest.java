@@ -138,15 +138,61 @@ public class PlaybackAudioProcessorRunnerTest {
 
   @Test
   public void muteUsesCurrentBufferAndSizeAfterRecreation() {
-    PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner(null, 12);
     ByteBuffer first = pcm();
-    runner.process(track, first, 8, true);
+    new PlaybackAudioProcessorRunner(null, first.capacity()).process(track, first, 8, true);
     first.put(0, (byte) 42);
     ByteBuffer second = ByteBuffer.allocateDirect(4);
     second.putInt(0, 123456);
-    runner.process(mock(AudioTrack.class), second, 4, true);
+    // startPlayout creates a fresh thread/runner for the recreated track and buffer.
+    new PlaybackAudioProcessorRunner(null, second.capacity())
+        .process(mock(AudioTrack.class), second, 4, true);
     assertEquals(0, second.getInt(0));
     assertEquals(42, first.get(0));
+  }
+
+  @Test
+  public void muteSilencesBufferLargerThanConstructionCapacityWithoutReallocatingZeroBlock() {
+    ByteBuffer buffer = pcm();
+    buffer.position(2);
+    buffer.limit(10);
+    PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner(null, 3);
+    Object zeros = org.robolectric.util.ReflectionHelpers.getField(runner, "emptyBytes");
+    runner.process(track, buffer, 8, true);
+    for (int i = 0; i < 8; i++) {
+      assertEquals(0, buffer.get(i));
+    }
+    assertEquals(7, buffer.get(8));
+    assertEquals(2, buffer.position());
+    assertEquals(10, buffer.limit());
+    assertEquals(ByteOrder.BIG_ENDIAN, buffer.order());
+    assertSame(zeros, org.robolectric.util.ReflectionHelpers.getField(runner, "emptyBytes"));
+  }
+
+  @Test
+  public void processorFailureSilencesLargerBufferWithoutEscaping() {
+    ByteBuffer buffer = pcm();
+    PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner((current, pcm, size) -> {
+      pcm.limit(1);
+      throw new IllegalStateException("Failure with a larger current buffer");
+    }, 3);
+    runner.process(track, buffer, 8, false);
+    for (int i = 0; i < 8; i++) {
+      assertEquals(0, buffer.get(i));
+    }
+    assertEquals(7, buffer.get(8));
+    buffer.put(0, (byte) 42);
+    runner.process(track, buffer, 8, false);
+    assertEquals(42, buffer.get(0));
+  }
+
+  @Test
+  public void zeroInitialCapacityStillSilencesLargerCurrentBuffer() {
+    ByteBuffer buffer = pcm();
+    new PlaybackAudioProcessorRunner(null, 0).process(track, buffer, 8, true);
+    for (int i = 0; i < 8; i++) {
+      assertEquals(0, buffer.get(i));
+    }
+    assertEquals(7, buffer.get(8));
   }
 
   @Test
@@ -200,13 +246,13 @@ public class PlaybackAudioProcessorRunnerTest {
     ByteBuffer first = pcm();
     ByteBuffer second = pcm();
     int[] calls = {0};
-    PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner((current, pcm, size) -> {
+    PlaybackAudioProcessor callback = (current, pcm, size) -> {
       assertSame(calls[0] == 0 ? track : next, current);
       assertSame(calls[0] == 0 ? first : second, pcm);
       pcm.put(0, (byte) ++calls[0]);
-    }, 12);
-    runner.process(track, first, 8, false);
-    runner.process(next, second, 4, false);
+    };
+    new PlaybackAudioProcessorRunner(callback, first.capacity()).process(track, first, 8, false);
+    new PlaybackAudioProcessorRunner(callback, second.capacity()).process(next, second, 4, false);
     assertEquals(1, first.get(0));
     assertEquals(2, second.get(0));
   }

@@ -25,7 +25,7 @@ final class PlaybackAudioProcessorRunner {
 
   PlaybackAudioProcessorRunner(@Nullable PlaybackAudioProcessor processor, int bufferCapacity) {
     this.processor = processor;
-    emptyBytes = new byte[bufferCapacity];
+    emptyBytes = new byte[Math.max(1, bufferCapacity)];
   }
 
   void process(AudioTrack track, ByteBuffer buffer, int sizeInBytes, boolean muted) {
@@ -61,8 +61,13 @@ final class PlaybackAudioProcessorRunner {
   }
 
   private void silence(ByteBuffer buffer, int sizeInBytes) {
-    // Bulk copy from a reusable zero block, matching the normal playback mute path.
+    // The normal playback size takes one bulk copy. A larger current buffer reuses the same
+    // zero block in chunks, without allocating or depending on the construction capacity.
     ((Buffer) buffer).position(0);
-    buffer.put(emptyBytes, 0, sizeInBytes);
+    for (int remaining = sizeInBytes; remaining > 0;) {
+      int count = Math.min(remaining, emptyBytes.length);
+      buffer.put(emptyBytes, 0, count);
+      remaining -= count;
+    }
   }
 }
