@@ -15,6 +15,7 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ScheduledExecutorService;
@@ -45,6 +46,7 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
     private AudioRecordErrorCallback audioRecordErrorCallback;
     private SamplesReadyCallback samplesReadyCallback;
     private PlaybackSamplesReadyCallback playbackSamplesReadyCallback;
+    private PlaybackAudioProcessor playbackAudioProcessor;
     private AudioBufferCallback audioBufferCallback;
     private AudioTrackStateCallback audioTrackStateCallback;
     private AudioRecordStateCallback audioRecordStateCallback;
@@ -158,6 +160,12 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
      */
     public Builder setPlaybackSamplesReadyCallback(PlaybackSamplesReadyCallback playbackSamplesReadyCallback) {
       this.playbackSamplesReadyCallback = playbackSamplesReadyCallback;
+      return this;
+    }
+
+    /** Sets an optional synchronous processor for playback PCM before it is written to Android. */
+    public Builder setPlaybackAudioProcessor(@Nullable PlaybackAudioProcessor playbackAudioProcessor) {
+      this.playbackAudioProcessor = playbackAudioProcessor;
       return this;
     }
 
@@ -290,7 +298,8 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
           useHardwareNoiseSuppressor, inputSampleRate, useStereoInput ? 2 : 1);
       final WebRtcAudioTrack audioOutput =
           new WebRtcAudioTrack(context, audioManager, audioAttributes, audioTrackErrorCallback,
-              audioTrackStateCallback, playbackSamplesReadyCallback, useLowLatency, enableVolumeLogger);
+              audioTrackStateCallback, playbackSamplesReadyCallback, useLowLatency, enableVolumeLogger,
+              playbackAudioProcessor);
       return new JavaAudioDeviceModule(context, audioManager, audioInput, audioOutput,
           inputSampleRate, outputSampleRate, useStereoInput, useStereoOutput);
     }
@@ -360,6 +369,29 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
   /** Called when new audio samples are ready. This should only be set for debug purposes */
   public static interface PlaybackSamplesReadyCallback {
     void onWebRtcAudioTrackSamplesReady(AudioSamples samples);
+  }
+
+  /**
+   * Processes the final mixed playback PCM synchronously on the urgent audio thread, before
+   * AudioTrack.write(). This applies to JavaAudioDeviceModule output, not individual media tracks.
+   *
+   * <p>The current Android AudioTrack and a borrowed mutable direct buffer are supplied on every
+   * call, including after output recreation. The buffer contains interleaved PCM 16-bit samples
+   * in native byte order, with position 0 and limit sizeInBytes (normally 10 ms). Modify only
+   * [0, sizeInBytes); do not retain the buffer or a strong track reference, change the format
+   * or size, or call track
+   * lifecycle/write methods. A weak reference may be used for identity across callbacks; use
+   * the track itself only during the callback. Buffer position, limit and
+   * byte order are restored after the call.
+   * Avoid allocations, blocking, and expensive route queries on this thread.
+   *
+   * <p>Muted buffers bypass the processor. With no processor, playback is unchanged. An
+   * Exception from the processor silences the current buffer and disables processing until the
+   * next playback thread starts; subsequent buffers play unprocessed. Each output should own its
+   * processor instance.
+   */
+  public interface PlaybackAudioProcessor {
+    void process(android.media.AudioTrack audioTrack, ByteBuffer buffer, int sizeInBytes);
   }
 
   /* AudioTrack */
