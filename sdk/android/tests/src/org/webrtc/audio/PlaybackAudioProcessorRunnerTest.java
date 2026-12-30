@@ -44,7 +44,7 @@ public class PlaybackAudioProcessorRunnerTest {
     PlaybackAudioProcessor installed = org.robolectric.util.ReflectionHelpers.getField(
         module.audioOutput, "playbackAudioProcessor");
     ByteBuffer buffer = pcm();
-    new PlaybackAudioProcessorRunner(installed).process(track, buffer, 8, false);
+    new PlaybackAudioProcessorRunner(installed, 12).process(track, buffer, 8, false);
     assertEquals(42, buffer.get(0));
     module.release();
   }
@@ -54,7 +54,7 @@ public class PlaybackAudioProcessorRunnerTest {
     ByteBuffer buffer = pcm();
     buffer.position(2);
     buffer.limit(10);
-    new PlaybackAudioProcessorRunner(null).process(track, buffer, 8, false);
+    new PlaybackAudioProcessorRunner(null, 12).process(track, buffer, 8, false);
     assertEquals(7, buffer.get(0));
     assertEquals(2, buffer.position());
     assertEquals(10, buffer.limit());
@@ -72,7 +72,7 @@ public class PlaybackAudioProcessorRunnerTest {
       assertEquals(8, pcm.limit());
       assertEquals(ByteOrder.nativeOrder(), pcm.order());
       pcm.putShort(0, (short) 1234);
-    }).process(track, buffer, 8, false);
+    }, 12).process(track, buffer, 8, false);
     assertEquals(1234, buffer.duplicate().order(ByteOrder.nativeOrder()).getShort(0));
     assertEquals(7, buffer.get(8));
   }
@@ -86,7 +86,7 @@ public class PlaybackAudioProcessorRunnerTest {
       pcm.position(4);
       pcm.limit(6);
       pcm.order(ByteOrder.LITTLE_ENDIAN);
-    }).process(track, buffer, 8, false);
+    }, 12).process(track, buffer, 8, false);
     assertEquals(2, buffer.position());
     assertEquals(10, buffer.limit());
     assertEquals(ByteOrder.BIG_ENDIAN, buffer.order());
@@ -95,7 +95,7 @@ public class PlaybackAudioProcessorRunnerTest {
   @Test
   public void muteBypassesProcessorAndSilencesOnlyValidBytes() {
     ByteBuffer buffer = pcm();
-    new PlaybackAudioProcessorRunner((current, pcm, size) -> fail("Muted processor called"))
+    new PlaybackAudioProcessorRunner((current, pcm, size) -> fail("Muted processor called"), 12)
         .process(track, buffer, 8, true);
     for (int i = 0; i < 8; i++) {
       assertEquals(0, buffer.get(i));
@@ -108,10 +108,45 @@ public class PlaybackAudioProcessorRunnerTest {
   @Test
   public void muteAlsoWorksWithoutProcessor() {
     ByteBuffer buffer = pcm();
-    new PlaybackAudioProcessorRunner(null).process(track, buffer, 8, true);
+    new PlaybackAudioProcessorRunner(null, 12).process(track, buffer, 8, true);
     for (int i = 0; i < 8; i++) {
       assertEquals(0, buffer.get(i));
     }
+  }
+
+  @Test
+  public void repeatedMuteRestoresNonDefaultMetadataAndOnlySilencesValidBytes() {
+    ByteBuffer buffer = pcm();
+    PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner(null, 12);
+    buffer.position(2);
+    buffer.limit(10);
+    buffer.order(ByteOrder.LITTLE_ENDIAN);
+    for (int frame = 0; frame < 3; frame++) {
+      for (int i = 0; i < 8; i++) {
+        buffer.put(i, (byte) 42);
+      }
+      runner.process(track, buffer, 8, true);
+      for (int i = 0; i < 8; i++) {
+        assertEquals(0, buffer.get(i));
+      }
+      assertEquals(7, buffer.get(8));
+      assertEquals(2, buffer.position());
+      assertEquals(10, buffer.limit());
+      assertEquals(ByteOrder.LITTLE_ENDIAN, buffer.order());
+    }
+  }
+
+  @Test
+  public void muteUsesCurrentBufferAndSizeAfterRecreation() {
+    PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner(null, 12);
+    ByteBuffer first = pcm();
+    runner.process(track, first, 8, true);
+    first.put(0, (byte) 42);
+    ByteBuffer second = ByteBuffer.allocateDirect(4);
+    second.putInt(0, 123456);
+    runner.process(mock(AudioTrack.class), second, 4, true);
+    assertEquals(0, second.getInt(0));
+    assertEquals(42, first.get(0));
   }
 
   @Test
@@ -124,7 +159,7 @@ public class PlaybackAudioProcessorRunnerTest {
       pcm.position(0);
       pcm.limit(1);
       throw new IllegalStateException("Failed after partial processing");
-    });
+    }, 12);
     runner.process(track, buffer, 8, false);
     for (int i = 0; i < 8; i++) {
       assertEquals(0, buffer.get(i));
@@ -147,7 +182,7 @@ public class PlaybackAudioProcessorRunnerTest {
       calls[0]++;
       PlaybackAudioProcessorRunnerTest.<RuntimeException>throwUnchecked(
           new java.io.IOException("Kotlin callbacks can throw checked exceptions"));
-    });
+    }, 12);
     runner.process(track, buffer, 8, false);
     assertEquals(0, buffer.get(0));
     runner.process(track, buffer, 8, false);
@@ -169,7 +204,7 @@ public class PlaybackAudioProcessorRunnerTest {
       assertSame(calls[0] == 0 ? track : next, current);
       assertSame(calls[0] == 0 ? first : second, pcm);
       pcm.put(0, (byte) ++calls[0]);
-    });
+    }, 12);
     runner.process(track, first, 8, false);
     runner.process(next, second, 4, false);
     assertEquals(1, first.get(0));
@@ -183,8 +218,8 @@ public class PlaybackAudioProcessorRunnerTest {
       calls[0]++;
       throw new IllegalStateException("Failure");
     };
-    new PlaybackAudioProcessorRunner(callback).process(track, pcm(), 8, false);
-    new PlaybackAudioProcessorRunner(callback).process(track, pcm(), 8, false);
+    new PlaybackAudioProcessorRunner(callback, 12).process(track, pcm(), 8, false);
+    new PlaybackAudioProcessorRunner(callback, 12).process(track, pcm(), 8, false);
     assertEquals(2, calls[0]);
   }
 
@@ -192,7 +227,7 @@ public class PlaybackAudioProcessorRunnerTest {
   public void unmutingResumesProcessor() {
     int[] calls = {0};
     PlaybackAudioProcessorRunner runner = new PlaybackAudioProcessorRunner(
-        (current, pcm, size) -> calls[0]++);
+        (current, pcm, size) -> calls[0]++, 12);
     runner.process(track, pcm(), 8, true);
     runner.process(track, pcm(), 8, false);
     assertEquals(1, calls[0]);

@@ -378,8 +378,10 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
    * <p>The current Android AudioTrack and a borrowed mutable direct buffer are supplied on every
    * call, including after output recreation. The buffer contains interleaved PCM 16-bit samples
    * in native byte order, with position 0 and limit sizeInBytes (normally 10 ms). Modify only
-   * [0, sizeInBytes); do not retain the buffer, change the format or size, or call track
-   * lifecycle/write methods. Use the track only during the callback. Buffer position, limit and
+   * [0, sizeInBytes); do not retain the buffer or a strong track reference, change the format
+   * or size, or call track
+   * lifecycle/write methods. A weak reference may be used for identity across callbacks; use
+   * the track itself only during the callback. Buffer position, limit and
    * byte order are restored after the call.
    * Avoid allocations, blocking, and expensive route queries on this thread.
    *

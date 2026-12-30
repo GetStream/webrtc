@@ -12,6 +12,7 @@ package org.webrtc.audio;
 
 import android.media.AudioTrack;
 import androidx.annotation.Nullable;
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.webrtc.Logging;
@@ -20,21 +21,25 @@ import org.webrtc.audio.JavaAudioDeviceModule.PlaybackAudioProcessor;
 /** Owns processor failure state for one playback thread. */
 final class PlaybackAudioProcessorRunner {
   private @Nullable PlaybackAudioProcessor processor;
+  private final byte[] emptyBytes;
 
-  PlaybackAudioProcessorRunner(@Nullable PlaybackAudioProcessor processor) {
+  PlaybackAudioProcessorRunner(@Nullable PlaybackAudioProcessor processor, int bufferCapacity) {
     this.processor = processor;
+    emptyBytes = new byte[bufferCapacity];
   }
 
   void process(AudioTrack track, ByteBuffer buffer, int sizeInBytes, boolean muted) {
     if (!muted && processor == null) {
       return;
     }
-    final int position = buffer.position();
-    final int limit = buffer.limit();
+    // Use Buffer setters: JDK 9 added covariant ByteBuffer methods absent on older Android.
+    final Buffer state = buffer;
+    final int position = state.position();
+    final int limit = state.limit();
     final ByteOrder order = buffer.order();
     try {
-      buffer.limit(sizeInBytes);
-      buffer.position(0);
+      state.limit(sizeInBytes);
+      state.position(0);
       buffer.order(ByteOrder.nativeOrder());
       if (muted) {
         silence(buffer, sizeInBytes);
@@ -44,20 +49,20 @@ final class PlaybackAudioProcessorRunner {
     } catch (Exception e) {
       // A processor may have partially changed the PCM or its buffer metadata. Never play it.
       processor = null;
-      buffer.clear();
+      state.clear();
       silence(buffer, sizeInBytes);
       Logging.e("PlaybackAudioProcessor", "Processor disabled for this playback session", e);
     } finally {
-      buffer.clear();
-      buffer.limit(limit);
-      buffer.position(position);
+      state.clear();
+      state.limit(limit);
+      state.position(position);
       buffer.order(order);
     }
   }
 
-  private static void silence(ByteBuffer buffer, int sizeInBytes) {
-    for (int i = 0; i < sizeInBytes; i++) {
-      buffer.put(i, (byte) 0);
-    }
+  private void silence(ByteBuffer buffer, int sizeInBytes) {
+    // Bulk copy from a reusable zero block, matching the normal playback mute path.
+    ((Buffer) buffer).position(0);
+    buffer.put(emptyBytes, 0, sizeInBytes);
   }
 }

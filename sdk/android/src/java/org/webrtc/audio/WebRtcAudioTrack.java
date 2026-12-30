@@ -120,7 +120,7 @@ class WebRtcAudioTrack {
       final int sizeInBytes = byteBuffer.capacity();
 
       final PlaybackAudioProcessorRunner processor =
-          new PlaybackAudioProcessorRunner(playbackAudioProcessor);
+          new PlaybackAudioProcessorRunner(playbackAudioProcessor, sizeInBytes);
 
       while (keepAlive) {
         // Get 10ms of PCM data from the native WebRTC client. Audio data is
