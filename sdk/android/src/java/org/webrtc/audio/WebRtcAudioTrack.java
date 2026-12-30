@@ -72,7 +72,6 @@ class WebRtcAudioTrack {
   // Samples to be played are replaced by zeros if `speakerMute` is set to true.
   // Can be used to ensure that the speaker is fully muted.
   private volatile boolean speakerMute;
-  private byte[] emptyBytes;
   private boolean useLowLatency;
   private int initialBufferSizeInFrames;
   
@@ -84,6 +83,8 @@ class WebRtcAudioTrack {
   private final @Nullable AudioTrackErrorCallback errorCallback;
   private final @Nullable AudioTrackStateCallback stateCallback;
   private final @Nullable PlaybackSamplesReadyCallback audioSamplesReadyCallback;
+
+  private final @Nullable JavaAudioDeviceModule.PlaybackAudioProcessor playbackAudioProcessor;
 
   private boolean checkPlayState = true;
 
@@ -118,7 +119,8 @@ class WebRtcAudioTrack {
       // using callbacks to the native WebRTC client.
       final int sizeInBytes = byteBuffer.capacity();
 
-      final CallRouteMonoMixer monoMixer = new CallRouteMonoMixer(audioManager, byteBuffer);
+      final PlaybackAudioProcessorRunner processor =
+          new PlaybackAudioProcessorRunner(playbackAudioProcessor);
 
       while (keepAlive) {
         // Get 10ms of PCM data from the native WebRTC client. Audio data is
@@ -129,14 +131,7 @@ class WebRtcAudioTrack {
         // Upon return, the buffer position will have been advanced to reflect
         // the amount of data that was successfully written to the AudioTrack.
         assertTrue(sizeInBytes <= byteBuffer.remaining());
-        if (speakerMute) {
-          byteBuffer.clear();
-          byteBuffer.put(emptyBytes);
-          byteBuffer.position(0);
-        } else {
-          // Samsung phones drop the right channel on their voice call path.
-          monoMixer.maybeMixToMono(audioTrack);
-        }
+        processor.process(audioTrack, byteBuffer, sizeInBytes, speakerMute);
         int bytesWritten = audioTrack.write(byteBuffer, sizeInBytes, AudioTrack.WRITE_BLOCKING);
         if (bytesWritten != sizeInBytes) {
           Logging.e(TAG, "AudioTrack.write played invalid number of bytes: " + bytesWritten);
@@ -183,13 +178,15 @@ class WebRtcAudioTrack {
   @CalledByNative
   WebRtcAudioTrack(Context context, AudioManager audioManager) {
     this(context, audioManager, null /* audioAttributes */, null /* errorCallback */,
-        null /* stateCallback */, null /* audioSamplesReadyCallback */, false /* useLowLatency */, true /* enableVolumeLogger */);
+        null /* stateCallback */, null /* audioSamplesReadyCallback */, false /* useLowLatency */, true /* enableVolumeLogger */,
+        null /* playbackAudioProcessor */);
   }
 
   WebRtcAudioTrack(Context context, AudioManager audioManager,
       @Nullable AudioAttributes audioAttributes, @Nullable AudioTrackErrorCallback errorCallback,
       @Nullable AudioTrackStateCallback stateCallback, @Nullable PlaybackSamplesReadyCallback audioSamplesReadyCallback, 
-      boolean useLowLatency, boolean enableVolumeLogger) {
+      boolean useLowLatency, boolean enableVolumeLogger,
+      @Nullable JavaAudioDeviceModule.PlaybackAudioProcessor playbackAudioProcessor) {
     threadChecker.detachThread();
     this.context = context;
     this.audioManager = audioManager;
@@ -199,6 +196,7 @@ class WebRtcAudioTrack {
     this.volumeLogger = enableVolumeLogger ? new VolumeLogger(audioManager) : null;
     this.audioSamplesReadyCallback = audioSamplesReadyCallback;
     this.useLowLatency = useLowLatency;
+    this.playbackAudioProcessor = playbackAudioProcessor;
     Logging.d(TAG, "ctor" + WebRtcAudioUtils.getThreadInfo());
   }
 
@@ -236,7 +234,6 @@ class WebRtcAudioTrack {
       return -1;
     }
     Logging.d(TAG, "byteBuffer.capacity: " + byteBuffer.capacity());
-    emptyBytes = new byte[byteBuffer.capacity()];
     // Rather than passing the ByteBuffer with every callback (requiring
     // the potentially expensive GetDirectBufferAddress) we simply have the
     // the native class cache the address to the memory once.
